@@ -18,6 +18,7 @@ import {
 import { supabaseAdmin } from './admin-client'
 import { enModoPrueba, esFilaPrueba } from '@/lib/modo-prueba/estado'
 import { runEnModoPrueba } from '@/lib/modo-prueba/servidor'
+import { isSocialContact, sendSocialOutbound, SocialSendError } from '@/lib/social/send'
 
 // ------------------------------------------------------------
 // Automation-side Meta sender.
@@ -138,6 +139,25 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     return runEnModoPrueba({ conversationId: input.conversationId }, () => sendViaMeta(input))
   }
 
+  // Instagram / Messenger contact: no templates there (WhatsApp-only);
+  // text goes through the Graph Send API.
+  if (isSocialContact(contact)) {
+    if (input.kind === 'template') {
+      throw new SocialSendError(
+        'unsupported',
+        'Las plantillas de WhatsApp no se pueden enviar por Instagram ni Messenger.',
+        400,
+      )
+    }
+    const { messageId } = await sendSocialOutbound(db, {
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+      contact,
+      outbound: { kind: 'text', text: input.text },
+    })
+    return persistAutomationSend(db, input, messageId)
+  }
+
   // Phone wins when present; falls back to the contact's BSUID for
   // username-only contacts with no phone on file (migration 042).
   const recipient = resolveRecipient(contact)
@@ -211,6 +231,14 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     waMessageId = await attempt(recipient)
   }
 
+  return persistAutomationSend(db, input, waMessageId)
+}
+
+async function persistAutomationSend(
+  db: ReturnType<typeof supabaseAdmin>,
+  input: SendInput,
+  waMessageId: string,
+): Promise<{ whatsapp_message_id: string }> {
   // Persist the sent message so it appears in the inbox with a real
   // Meta message id. sender_type='bot' distinguishes automation sends
   // from manual agent sends.
