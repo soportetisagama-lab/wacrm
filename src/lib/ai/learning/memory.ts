@@ -12,7 +12,7 @@ import {
 // ============================================================
 // Per-customer memory (learning phase 1).
 //
-// Every 10 minutes the flows cron runs `runMemorySweepIfDue`: it picks
+// Every 2 hours the flows cron runs `runMemorySweepIfDue`: it picks
 // up to 20 conversations that went quiet (2 h without messages) or were
 // closed and whose memory is older than their last message, and asks
 // OpenAI for a short JSON summary of the customer — what they want,
@@ -40,10 +40,10 @@ export const MEMORY_FIELD_LABELS: Record<MemoryField, string> = {
   notas: 'Notas',
 }
 
-export const MEMORY_SWEEP_EVERY_MS = 10 * 60_000
+export const MEMORY_SWEEP_EVERY_MS = 2 * 60 * 60_000
 const QUIET_MS = 2 * 60 * 60_000
 const LOOKBACK_MS = 14 * 24 * 60 * 60_000
-const MAX_PER_SWEEP = 20
+const MAX_PER_SWEEP = 5
 const CANDIDATE_SCAN = 200
 const MAX_FIELD_CHARS = 200
 const MAX_TRANSCRIPT_MESSAGES = 60
