@@ -13,7 +13,7 @@ import {
 // Per-customer memory (learning phase 1).
 //
 // Every 2 hours the flows cron runs `runMemorySweepIfDue`: it picks
-// up to 20 conversations that went quiet (2 h without messages) or were
+// up to 5 conversations that went quiet (2 h without messages) or were
 // closed and whose memory is older than their last message, and asks
 // OpenAI for a short JSON summary of the customer — what they want,
 // sizes, kind of business, what was already sent, tone, notes. Amounts
