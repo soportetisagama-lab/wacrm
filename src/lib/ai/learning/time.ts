@@ -23,3 +23,8 @@ export function previousDateKey(dateKey: string): string {
   d.setUTCDate(d.getUTCDate() - 1)
   return d.toISOString().slice(0, 10)
 }
+
+/** Day of week (0 = domingo … 6 = sábado) of `now` in Lima. */
+export function limaWeekday(now: Date): number {
+  return limaShifted(now).getUTCDay()
+}
