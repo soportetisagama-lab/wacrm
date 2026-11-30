@@ -114,7 +114,7 @@ export async function runNightForAccount(
     openai,
     now,
     dateKey,
-    since: new Date(now.getTime() - DAY_MS),
+    since: new Date(now.getTime() - 7 * DAY_MS), // weekly run: cover the whole week
     summary: { model: openai.model, errors: [] },
   }
   let status: 'done' | 'skipped' | 'failed' = 'done'
