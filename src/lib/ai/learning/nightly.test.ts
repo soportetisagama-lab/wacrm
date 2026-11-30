@@ -112,10 +112,12 @@ describe('schedule', () => {
   })
 
   it('night is due from 03:00 Lima, once per date', () => {
-    expect(isNightDue(new Date('2026-10-24T07:59:00Z'), null)).toBe(false)
-    expect(isNightDue(new Date('2026-10-24T08:00:00Z'), null)).toBe(true)
-    expect(isNightDue(new Date('2026-10-24T08:00:00Z'), '2026-10-24')).toBe(false)
-    expect(isNightDue(new Date('2026-10-25T08:30:00Z'), '2026-10-24')).toBe(true)
+    // 2026-10-25 is a Sunday: the run is weekly.
+    expect(isNightDue(new Date('2026-10-25T07:59:00Z'), null)).toBe(false)
+    expect(isNightDue(new Date('2026-10-25T08:00:00Z'), null)).toBe(true)
+    expect(isNightDue(new Date('2026-10-25T08:00:00Z'), '2026-10-25')).toBe(false)
+    expect(isNightDue(new Date('2026-10-24T08:30:00Z'), '2026-10-17')).toBe(false)
+    expect(isNightDue(new Date('2026-11-01T08:30:00Z'), '2026-10-25')).toBe(true)
   })
 })
 

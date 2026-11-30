@@ -97,7 +97,7 @@ export function extractPairs(messages: PairMessage[]): ReplyPair[] {
 }
 
 const CONV_BATCH = 40
-const MAX_CONVERSATIONS = 400
+const MAX_CONVERSATIONS = 120
 const MAX_MESSAGES_PER_BATCH = 3000
 
 /**

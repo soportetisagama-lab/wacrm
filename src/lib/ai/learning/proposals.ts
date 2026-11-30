@@ -24,8 +24,8 @@ import { guardRejectionReason } from './self-review'
 export const JUDGE_PASS = 0.7
 export const JUDGE_STRONG = 0.9
 export const MIN_SUPPORT = 2
-const MAX_GROUPS_JUDGED = 30
-const MAX_RULES_JUDGED = 24
+const MAX_GROUPS_JUDGED = 8
+const MAX_RULES_JUDGED = 6
 const JUDGE_BATCH = 5
 const SUPPORT_RE = /^Respaldo: (\d+)\./
 
