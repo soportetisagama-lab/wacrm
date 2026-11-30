@@ -13,7 +13,7 @@ import type { ReplyPair } from './pairs'
 // the exam (see apply.ts). Nothing here changes the bot by itself.
 // ============================================================
 
-const MAX_REVIEWED = 40
+const MAX_REVIEWED = 12
 const BATCH = 8
 const MAX_RULE_CHARS = 220
 

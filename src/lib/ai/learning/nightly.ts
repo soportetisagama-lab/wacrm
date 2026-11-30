@@ -7,7 +7,7 @@ import { loadRecentPairs } from './pairs'
 import { runSelfReview } from './self-review'
 import { EVAL_MIN_CASES, EVAL_TARGET_CASES, growEvalSet, loadEvalCases } from './eval-set'
 import { countMemoryUpdates, trimSummary, writeDailyReport, type DailyReportSummary } from './report'
-import { limaDateKey, limaHour } from './time'
+import { limaDateKey, limaHour, limaWeekday } from './time'
 import { compareCommonCases, examBaseModel, previousFinalRun, runExam, saveExamRun, type ExamVariant } from './exam'
 import { LEARNED_RULES_MAX } from '../defaults'
 import { loadLearnedRules } from './rules'
@@ -16,7 +16,8 @@ import { applyProposal, enforceCap, isApplicable, rollbackLearnedRun, type Propo
 import { jaccard } from './similarity'
 
 // ============================================================
-// Nightly learning run, 03:00 Lima, once per line and day. Started from
+// Learning run, 03:00 Lima, once a week (Sunday) per line to keep
+// OpenAI spend minimal. Started from
 // the flows cron (every minute) via `runNightlyLearningIfDue`; the
 // ai_job_runs row (job 'daily_report', key account:date) is the lock,
 // so two server instances never run the same night twice.
@@ -29,6 +30,8 @@ import { jaccard } from './similarity'
 // ============================================================
 
 export const NIGHT_START_HOUR_LIMA = 3
+/** Only on this Lima weekday (0 = Sunday): weekly instead of nightly to save tokens. */
+export const LEARNING_WEEKDAY_LIMA = 0
 const DAY_MS = 24 * 60 * 60_000
 const BOOTSTRAP_LOOKBACK_MS = 30 * DAY_MS
 
@@ -59,7 +62,7 @@ function state(): NightState {
 
 /** Pure: is it time to try tonight's run? */
 export function isNightDue(now: Date, lastDateKey: string | null): boolean {
-  return limaHour(now) >= NIGHT_START_HOUR_LIMA && limaDateKey(now) !== lastDateKey
+  return limaWeekday(now) === LEARNING_WEEKDAY_LIMA && limaHour(now) >= NIGHT_START_HOUR_LIMA && limaDateKey(now) !== lastDateKey
 }
 
 /** Cron entry point. Cheap when not due; never throws. */
