@@ -9,13 +9,13 @@ import {
   type ReactNode,
 } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Conversation } from "@/types";
+import { useRealtimeHub } from "@/hooks/use-realtime-hub";
 
 const TotalUnreadContext = createContext<number>(0);
 
 /**
- * Owns the single realtime subscription for the total-unread-
- * conversations count. Mount this once (dashboard-shell.tsx) —
+ * Owns the total-unread-conversations count (fed by the shared
+ * dashboard realtime channel, see use-realtime-hub.tsx). Mount this once (dashboard-shell.tsx) —
  * `useTotalUnread` below just reads the shared value.
  *
  * Same fix as `UnreadNotificationsProvider` in
@@ -35,6 +35,7 @@ export function TotalUnreadProvider({ children }: { children: ReactNode }) {
   // Keep a live local mirror of {id: unread_count} so INSERT/UPDATE/DELETE
   // events can adjust the total in O(1) without refetching.
   const countsRef = useRef<Map<string, number>>(new Map());
+  const { onConversation } = useRealtimeHub();
 
   useEffect(() => {
     const supabase = createClient();
@@ -59,33 +60,26 @@ export function TotalUnreadProvider({ children }: { children: ReactNode }) {
       setTotal(sum);
     })();
 
-    const channel = supabase
-      .channel("total-unread-realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
-          const map = countsRef.current;
-          if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as Partial<Conversation>;
-            if (oldRow.id) map.delete(oldRow.id);
-          } else {
-            const row = payload.new as Conversation;
-            map.set(row.id, row.unread_count ?? 0);
-          }
-          // Recompute — cheap, conversations per user stay small.
-          let sum = 0;
-          for (const n of map.values()) if (n > 0) sum += 1;
-          setTotal(sum);
-        },
-      )
-      .subscribe();
+    // Listen on the shared dashboard channel (RealtimeHubProvider)
+    // instead of opening a second conversations subscription.
+    const off = onConversation((event) => {
+      const map = countsRef.current;
+      if (event.eventType === "DELETE") {
+        if (event.old.id) map.delete(event.old.id);
+      } else {
+        map.set(event.new.id, event.new.unread_count ?? 0);
+      }
+      // Recompute — cheap, conversations per user stay small.
+      let sum = 0;
+      for (const n of map.values()) if (n > 0) sum += 1;
+      setTotal(sum);
+    });
 
     return () => {
       cancelled = true;
-      supabase.removeChannel(channel);
+      off();
     };
-  }, []);
+  }, [onConversation]);
 
   return (
     <TotalUnreadContext.Provider value={total}>
