@@ -5,6 +5,7 @@ import { canAssignAgentToConversation } from '@/lib/conversations/assignee-guard
 import { esPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
 import {
   CLASIFICACION_LEAD,
+  CLASIFICACION_LEAD_PERU,
   MOTIVO_ATC_TEXTO,
   clasificadorOpenAi,
   verificadorPeruOpenAi,
@@ -55,7 +56,14 @@ import { esFeriado, feriadosPausanDerivacion } from '@/lib/feriados-peru'
 // Clasificación (lib/derivacion-clasificar.ts): justo antes de llamar al
 // PHP, la IA (solo OpenAI) decide si es un lead real (destino ASESOR) o
 // un caso para ATC (trabajo, spam, proveedor, otro tema, extranjero con
-// pedido fuera de Perú). Si la IA falla, va como lead.
+// pedido fuera de Perú). Si la IA falla, NO va como lead: el PHP deja una
+// alerta para la ATC (alertas_derivacion.php, motivo 'ia_fallo').
+//
+// Número extranjero: nunca va a un asesor sin que verificarPeru confirme
+// que su pedido es para Perú. Sin confirmación (o si la IA falla), el PHP
+// deja una alerta para la ATC (motivo 'extranjero') y el chat queda
+// marcado (`alerta: true`): si después confirma Perú,
+// derivarExtranjeroSiParaPeru lo reabre y lo deriva a un asesor.
 // ============================================================
 
 /**
@@ -95,6 +103,24 @@ export const NOTA_ALERTA_ATC = 'Alerta para ATC:'
 /** Nota: cliente de 30 días o más cuyo asesor está apagado; decide la ATC en XLR8. */
 export function notaAlertaAtc(nombre: string, fecha: string): string {
   return `${NOTA_ALERTA_ATC} cliente de ${nombre}${fecha ? ` (último registro el ${fecha})` : ''}, que no está en la derivación automática. La ATC decide en XLR8 (Alertas de derivación).`
+}
+
+/**
+ * Alerta para la ATC que pide XLR9 (campo `alerta` del JSON al PHP):
+ *  - 'extranjero': número extranjero sin confirmar que su pedido es para Perú.
+ *  - 'ia_fallo': la IA no pudo clasificar el chat (sin saldo, caída…).
+ */
+export type MotivoAlerta = 'extranjero' | 'ia_fallo'
+
+/** Motivo legible (va en `motivo_atc` y en la nota). */
+export const MOTIVO_ALERTA_TEXTO: Readonly<Record<MotivoAlerta, string>> = {
+  extranjero: 'Número extranjero sin confirmar que es para Perú',
+  ia_fallo: 'La IA no pudo clasificar el chat',
+}
+
+/** Nota cuando XLR9 dejó una alerta para la ATC (extranjero sin confirmar o IA caída). */
+export function notaAlertaXlr9(motivo: MotivoAlerta): string {
+  return `${NOTA_ALERTA_ATC} ${MOTIVO_ALERTA_TEXTO[motivo]}. La ATC decide en XLR8 (Alertas de derivación).`
 }
 
 /** Inicio de la nota cuando se envió la plantilla de reapertura (lib/derivacion-reapertura.ts). */
@@ -415,6 +441,16 @@ export interface DerivacionStore {
    */
   reabrirAtcExtranjero?(conversationId: string, atcUser: string): Promise<boolean>
   /**
+   * Extranjero sin confirmar Perú que quedó como alerta para la ATC:
+   * marca `{ tipo: 'atc', motivo: 'extranjero', alerta: true }`.
+   */
+  marcarAlertaExtranjero?(conversationId: string): Promise<void>
+  /**
+   * Extranjero en alerta (sin asesor) que confirmó Perú: lo deja como lead
+   * (peru) y quita el reclamo para derivarlo. false si ya no aplica.
+   */
+  reabrirAlertaExtranjero?(conversationId: string): Promise<boolean>
+  /**
    * Extranjero sin asesor que confirmó Perú: guarda la clasificación lead
    * solo si sigue sin reclamar (`derivado_auto_at` null). false si no.
    */
@@ -498,8 +534,13 @@ export interface DerivacionDeps {
   /** Hora actual (inyectable en los tests). */
   now?: Date
   horario?: HorarioDerivacion
-  /** Clasificador lead/ATC; sin él, todo va como lead. */
+  /** Clasificador lead/ATC; sin él, todo va como lead. Si lanza, va como alerta para la ATC. */
   clasificar?: ClasificadorDerivacion
+  /**
+   * Número extranjero: confirma si su pedido es para Perú antes de
+   * derivarlo a un asesor. Sin él (o si falla) cuenta como no confirmado.
+   */
+  verificarPeru?: VerificadorPeru
   /** Solo para los tests: reemplaza NUMEROS_PRUEBA. */
   numerosPrueba?: readonly string[]
   /**
@@ -524,29 +565,46 @@ export interface DerivarOpciones {
 /** Clasificación guardada en la conversación, o null si no hay o no es válida. */
 export function clasificacionGuardada(valor: unknown): Clasificacion | null {
   if (!valor || typeof valor !== 'object') return null
-  const { tipo, motivo } = valor as { tipo?: unknown; motivo?: unknown }
-  if (tipo === 'lead') return CLASIFICACION_LEAD
+  const { tipo, motivo, peru } = valor as { tipo?: unknown; motivo?: unknown; peru?: unknown }
+  if (tipo === 'lead') return peru === true ? CLASIFICACION_LEAD_PERU : CLASIFICACION_LEAD
   if (tipo === 'atc' && typeof motivo === 'string' && Object.hasOwn(MOTIVO_ATC_TEXTO, motivo)) {
     return { tipo: 'atc', motivo: motivo as keyof typeof MOTIVO_ATC_TEXTO }
   }
   return null
 }
 
-/** Clasifica; `confiable` es false si no hay clasificador o falló (entonces no se guarda). */
+/**
+ * Clasifica. Sin clasificador: lead sin guardar (`confiable` false). Si
+ * el clasificador falla: null (no es lead; va como alerta para la ATC).
+ */
 async function clasificarSeguro(
   deps: DerivacionDeps,
   input: Parameters<ClasificadorDerivacion>[0],
-): Promise<{ clasificacion: Clasificacion; confiable: boolean }> {
+): Promise<{ clasificacion: Clasificacion; confiable: boolean } | null> {
   if (!deps.clasificar) return { clasificacion: CLASIFICACION_LEAD, confiable: false }
   try {
     return { clasificacion: await deps.clasificar(input), confiable: true }
   } catch (err) {
-    console.error(LOG, 'clasificación falló; va como lead:', err instanceof Error ? err.message : err, {
+    console.error(LOG, 'clasificación falló; va como alerta para la ATC:', err instanceof Error ? err.message : err, {
       conversationId: input.conversationId,
     })
-    return { clasificacion: CLASIFICACION_LEAD, confiable: false }
+    return null
   }
 }
+
+/** True solo si verificarPeru confirma Perú; sin verificador o si falla, false. */
+async function peruConfirmado(deps: DerivacionDeps, accountId: string, conversationId: string): Promise<boolean> {
+  if (!deps.verificarPeru) return false
+  try {
+    return (await deps.verificarPeru({ accountId, conversationId })) === true
+  } catch (err) {
+    console.error(LOG, 'verificación de Perú falló:', err instanceof Error ? err.message : err, { conversationId })
+    return false
+  }
+}
+
+/** Motivos ATC que no son un posible lead: van al usuario ATC aunque el número sea extranjero. */
+const MOTIVOS_ATC_DIRECTO: readonly string[] = ['trabajo', 'spam', 'proveedor', 'otro_tema']
 
 /**
  * Cuando el PHP falla (XLR8 caído, HTTP 5xx/520, sin respuesta o respuesta
@@ -643,18 +701,49 @@ export async function derivarAuto(
 
     const codigoAnuncio = await store.loadAdId(conversationId).catch(() => '')
     const primerMensaje = (await store.loadPrimerMensaje?.(conversationId).catch(() => '')) ?? ''
+    const extranjero = esNumeroExtranjero(contact?.phone)
     // Reintento tras cupo lleno: reutiliza la clasificación guardada.
-    let clasificacion = clasificacionGuardada(conv.derivacion_clasificacion)
+    let clasificacion: Clasificacion | null = clasificacionGuardada(conv.derivacion_clasificacion)
+    // Alerta para la ATC en vez de derivar (el PHP no crea lead).
+    let alerta: MotivoAlerta | null = null
     if (!clasificacion) {
       const r = await clasificarSeguro(deps, {
         accountId: conv.account_id,
         conversationId,
-        numeroExtranjero: esNumeroExtranjero(contact?.phone),
+        numeroExtranjero: extranjero,
       })
-      clasificacion = r.clasificacion
-      if (r.confiable) await store.saveClasificacion(conversationId, clasificacion).catch(() => undefined)
+      if (!r) {
+        // La IA falló: no se adivina "lead" ni se guarda nada.
+        alerta = extranjero ? 'extranjero' : 'ia_fallo'
+      } else {
+        clasificacion = r.clasificacion
+        if (r.confiable) await store.saveClasificacion(conversationId, clasificacion).catch(() => undefined)
+      }
     }
-    const motivoAtc = clasificacion.tipo === 'atc' ? MOTIVO_ATC_TEXTO[clasificacion.motivo] : ''
+    // Número extranjero: a un asesor solo si confirmó que es para Perú.
+    // Trabajo, spam, proveedor u otro tema siguen yendo al usuario ATC.
+    const necesitaPeru =
+      extranjero &&
+      !!clasificacion &&
+      (clasificacion.tipo === 'lead'
+        ? clasificacion.peru !== true
+        : !MOTIVOS_ATC_DIRECTO.includes(clasificacion.motivo))
+    if (!alerta && necesitaPeru) {
+      if (await peruConfirmado(deps, conv.account_id, conversationId)) {
+        clasificacion = CLASIFICACION_LEAD_PERU
+        await store.saveClasificacion(conversationId, clasificacion).catch(() => undefined)
+      } else {
+        alerta = 'extranjero'
+      }
+    }
+    // Extranjero en alerta: si el PHP aún no conoce `alerta` y lo envía al
+    // usuario ATC, queda marcado (atc_user) como antes.
+    if (alerta === 'extranjero') clasificacion = { tipo: 'atc', motivo: 'extranjero' }
+    const motivoAtc = alerta
+      ? MOTIVO_ALERTA_TEXTO[alerta]
+      : clasificacion?.tipo === 'atc'
+        ? MOTIVO_ATC_TEXTO[clasificacion.motivo]
+        : ''
     let body: RespuestaPhp
     try {
       const res = await fetchFn(env.url, {
@@ -672,8 +761,12 @@ export async function derivarAuto(
           nombre: contact?.name?.trim() ?? '',
           codigo_anuncio: codigoAnuncio,
           conversation_id: conversationId,
-          destino: clasificacion.tipo === 'atc' ? 'ATC' : 'ASESOR',
+          destino: alerta || clasificacion?.tipo === 'atc' ? 'ATC' : 'ASESOR',
           motivo_atc: motivoAtc,
+          // Pide al PHP una alerta para la ATC (alertas_derivacion.php) en
+          // vez de crear el lead. Un PHP que no lo conoce lo envía al
+          // usuario ATC (destino ATC): nunca a un asesor.
+          ...(alerta ? { alerta } : {}),
           historico: conv.derivacion_historica === true,
           origen_google: origenGoogle(primerMensaje),
           // Turno compartido con las hojas de leads (derivar_auto.php): desde
@@ -714,7 +807,7 @@ export async function derivarAuto(
         await store.appendNote(conversationId, `${notaEsperaAsesor(nombre)}. Sin usuario del CRM con ese ID XLR8.`)
         return 'sin_usuario'
       }
-      await store.marcarEsperaAsesor?.(conversationId, clasificacion).catch(() => undefined)
+      if (clasificacion) await store.marcarEsperaAsesor?.(conversationId, clasificacion).catch(() => undefined)
       if (!(await store.requeue(conversationId, opciones.desdeCola?.at ?? now, userId))) {
         console.error(LOG, 'cupo de su asesor lleno y no se pudo volver a la cola; queda para derivación manual', {
           conversationId,
@@ -728,6 +821,13 @@ export async function derivarAuto(
     // Cliente de 30 días o más cuyo asesor está apagado en la derivación
     // automática: el PHP no crea lead y deja una alerta para la ATC. El
     // chat queda sin asignar con la nota; no vuelve a la cola.
+    if (body.ok !== true && body.motivo === 'alerta_atc' && alerta) {
+      // Alerta pedida por XLR9: el chat queda sin asignar y reclamado. El
+      // extranjero queda marcado para reabrirlo si después confirma Perú.
+      if (alerta === 'extranjero') await store.marcarAlertaExtranjero?.(conversationId).catch(() => undefined)
+      await store.appendNote(conversationId, notaAlertaXlr9(alerta))
+      return 'alerta_atc'
+    }
     if (body.ok !== true && body.motivo === 'alerta_atc') {
       const { nombre } = await asesorDeRespuesta(store, conv.account_id, body)
       await store.appendNote(conversationId, notaAlertaAtc(nombre, fechaRegistro(body)))
@@ -737,7 +837,7 @@ export async function derivarAuto(
     if (body.ok !== true && typeof body.motivo === 'string' && MOTIVOS_EN_ESPERA.includes(body.motivo)) {
       // Ya no espera a su asesor (p. ej. dejó de estar ACTIVO): vuelve a
       // esperar en orden con las demás.
-      if (tieneMarcaEsperaAsesor(conv.derivacion_clasificacion)) {
+      if (clasificacion && tieneMarcaEsperaAsesor(conv.derivacion_clasificacion)) {
         await store.saveClasificacion(conversationId, clasificacion).catch(() => undefined)
       }
       const turno = opciones.desdeCola?.at ?? now
@@ -785,7 +885,7 @@ export async function derivarAuto(
           : `Derivado automáticamente a ${nombre} (XLR8)`
     if (userId && (await store.assign(conversationId, userId))) {
       await store.appendNote(conversationId, nota)
-      if (clasificacion.tipo === 'atc' && clasificacion.motivo === 'extranjero') {
+      if (clasificacion?.tipo === 'atc' && clasificacion.motivo === 'extranjero') {
         await store.marcarAtcExtranjero?.(conversationId, userId).catch(() => undefined)
       }
       return 'asignada'
@@ -976,7 +1076,7 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
     async reabrirAtcExtranjero(conversationId, atcUser) {
       const { data, error } = await db
         .from('conversations')
-        .update({ derivado_auto_at: null, derivacion_clasificacion: CLASIFICACION_LEAD })
+        .update({ derivado_auto_at: null, derivacion_clasificacion: CLASIFICACION_LEAD_PERU })
         .eq('id', conversationId)
         .eq('assigned_agent_id', atcUser)
         .eq('derivacion_clasificacion->>atc_user', atcUser)
@@ -987,10 +1087,31 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
       }
       return (data ?? []).length > 0
     },
+    async marcarAlertaExtranjero(conversationId) {
+      const { error } = await db
+        .from('conversations')
+        .update({ derivacion_clasificacion: { tipo: 'atc', motivo: 'extranjero', alerta: true } })
+        .eq('id', conversationId)
+      if (error) console.error(LOG, 'no se pudo marcar la alerta del extranjero:', error.message, { conversationId })
+    },
+    async reabrirAlertaExtranjero(conversationId) {
+      const { data, error } = await db
+        .from('conversations')
+        .update({ derivado_auto_at: null, derivacion_clasificacion: CLASIFICACION_LEAD_PERU })
+        .eq('id', conversationId)
+        .not('derivado_auto_at', 'is', null)
+        .eq('derivacion_clasificacion->>alerta', 'true')
+        .select('id')
+      if (error) {
+        console.error(LOG, 'no se pudo reabrir la alerta del extranjero:', error.message, { conversationId })
+        return false
+      }
+      return (data ?? []).length > 0
+    },
     async marcarLeadSinReclamo(conversationId) {
       const { data, error } = await db
         .from('conversations')
-        .update({ derivacion_clasificacion: CLASIFICACION_LEAD })
+        .update({ derivacion_clasificacion: CLASIFICACION_LEAD_PERU })
         .eq('id', conversationId)
         .is('derivado_auto_at', null)
         .select('id')
@@ -1204,6 +1325,7 @@ export async function runColaDerivacionSiToca(
       store,
       now,
       clasificar: clasificadorOpenAi(db),
+      verificarPeru: verificadorPeruOpenAi(db),
       antesDeDerivar,
     })
   } catch (err) {
@@ -1221,6 +1343,13 @@ export function atcExtranjeroDe(valor: unknown): string | null {
   if (!valor || typeof valor !== 'object') return null
   const { tipo, motivo, atc_user } = valor as { tipo?: unknown; motivo?: unknown; atc_user?: unknown }
   return tipo === 'atc' && motivo === 'extranjero' && typeof atc_user === 'string' && atc_user ? atc_user : null
+}
+
+/** True si el chat quedó como alerta para la ATC por ser extranjero sin confirmar Perú. */
+export function alertaExtranjeroDe(valor: unknown): boolean {
+  if (!valor || typeof valor !== 'object') return false
+  const { tipo, motivo, alerta } = valor as { tipo?: unknown; motivo?: unknown; alerta?: unknown }
+  return tipo === 'atc' && motivo === 'extranjero' && alerta === true
 }
 
 export type ExtranjeroResultado = DerivacionResultado | 'no_aplica' | 'sin_confirmar'
@@ -1249,8 +1378,14 @@ export async function derivarExtranjeroSiParaPeru(
     if (clasificacionGuardada(conv.derivacion_clasificacion)?.tipo === 'lead') return 'no_aplica'
     const atcUser = atcExtranjeroDe(conv.derivacion_clasificacion)
     const enAtc = !!conv.derivado_auto_at && !!atcUser && conv.assigned_agent_id === atcUser
-    if (enAtc && conv.status === 'closed') return 'no_aplica'
-    if (!enAtc) {
+    // Alerta para la ATC (sin asesor): si la ATC ya lo asignó, no aplica.
+    const enAlerta =
+      !enAtc &&
+      !!conv.derivado_auto_at &&
+      alertaExtranjeroDe(conv.derivacion_clasificacion) &&
+      (!conv.assigned_agent_id || !!(await store.esPerfilSinNumero?.(conv.assigned_agent_id)))
+    if ((enAtc || enAlerta) && conv.status === 'closed') return 'no_aplica'
+    if (!enAtc && !enAlerta) {
       if (conv.derivado_auto_at) return 'no_aplica'
       if (conv.assigned_agent_id && !(await store.esPerfilSinNumero?.(conv.assigned_agent_id))) return 'no_aplica'
     }
@@ -1260,13 +1395,18 @@ export async function derivarExtranjeroSiParaPeru(
       // Atómico: si dos mensajes llegan juntos, solo uno la reabre.
       if (!(await store.reabrirAtcExtranjero?.(conversationId, atcUser))) return 'no_aplica'
       r = await derivarAuto(conversationId, deps)
+    } else if (enAlerta) {
+      // Atómico, igual que el de ATC. La alerta de XLR8 sigue PENDIENTE:
+      // la ATC la descarta (el chat ya va a un asesor).
+      if (!(await store.reabrirAlertaExtranjero?.(conversationId))) return 'no_aplica'
+      r = await derivarAuto(conversationId, deps, { soloSinAsesor: true })
     } else {
       // Solo si nadie la reclamó entretanto (p. ej. el traspaso del mismo
       // mensaje ya la envió a ATC): no pisa la marca atc_user.
       if (store.marcarLeadSinReclamo) {
         if (!(await store.marcarLeadSinReclamo(conversationId))) return 'no_aplica'
       } else {
-        await store.saveClasificacion(conversationId, CLASIFICACION_LEAD).catch(() => undefined)
+        await store.saveClasificacion(conversationId, CLASIFICACION_LEAD_PERU).catch(() => undefined)
       }
       r = await derivarAuto(conversationId, deps, { soloSinAsesor: true })
     }
@@ -1314,7 +1454,7 @@ export function programarDerivacionAuto(
   const task = () =>
     derivarAuto(
       conversationId,
-      { store: supabaseDerivacionStore(db), clasificar: clasificadorOpenAi(db) },
+      { store: supabaseDerivacionStore(db), clasificar: clasificadorOpenAi(db), verificarPeru: verificadorPeruOpenAi(db) },
       opciones,
     ).then(
       () => undefined,

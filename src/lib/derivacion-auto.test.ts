@@ -23,6 +23,8 @@ import {
   reiniciarReintentosPhp,
   derivarExtranjeroSiParaPeru,
   atcExtranjeroDe,
+  alertaExtranjeroDe,
+  notaAlertaXlr9,
   NOTA_EXTRANJERO_PERU,
   type DerivacionStore,
 } from './derivacion-auto'
@@ -693,16 +695,31 @@ describe('clasificación lead / ATC', () => {
     expect(esNumeroExtranjero('926843129')).toBe(false)
   })
 
-  it('IA caída → lead, se registra y se llama al PHP igual', async () => {
+  it('IA caída → alerta para la ATC (ia_fallo), nunca lead ni se guarda', async () => {
     const store = makeStore()
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     const clasificar = vi.fn<ClasificadorDerivacion>(async () => {
       throw new Error('insufficient_quota')
     })
-    const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'Luis' })
-    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, clasificar })).toBe('asignada')
-    expect(bodyDe(fetchFn)).toMatchObject({ destino: 'ASESOR', motivo_atc: '' })
+    const fetchFn = okFetch({ ok: false, motivo: 'alerta_atc' })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, clasificar })).toBe('alerta_atc')
+    expect(bodyDe(fetchFn)).toMatchObject({ destino: 'ATC', alerta: 'ia_fallo' })
+    expect(store.saveClasificacion).not.toHaveBeenCalled()
+    expect(store.assign).not.toHaveBeenCalled()
+    expect(store.appendNote).toHaveBeenCalledWith('conv-1', notaAlertaXlr9('ia_fallo'))
     expect(err).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('clasificación'), 'insufficient_quota', expect.anything())
+    err.mockRestore()
+  })
+
+  it('IA caída con un PHP que no conoce `alerta`: va al usuario ATC, no a un asesor', async () => {
+    const store = makeStore()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const clasificar = vi.fn<ClasificadorDerivacion>(async () => {
+      throw new Error('insufficient_quota')
+    })
+    const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'ATC' })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, clasificar })).toBe('asignada')
+    expect(bodyDe(fetchFn)).toMatchObject({ destino: 'ATC', motivo_atc: 'La IA no pudo clasificar el chat' })
     err.mockRestore()
   })
 
@@ -730,15 +747,65 @@ describe('número extranjero', () => {
     expect(celularDerivacion('1234567890123456')).toBeNull()
   })
 
-  it('se deriva: la IA recibe extranjero=sí y, si pide para Perú, va como lead', async () => {
+  it('se deriva: la IA recibe extranjero=sí y, si confirma Perú, va como lead', async () => {
     const store = makeStore({}, '+1 202 555 0100')
     const clasificar = vi.fn<ClasificadorDerivacion>(async () => ({ tipo: 'lead', motivo: '' }))
+    const verificarPeru = vi.fn(async () => true)
     const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'Luis' })
-    const deps = { store, env: ENV, fetchFn, now: DENTRO, clasificar, numerosPrueba: ['12025550100'] }
+    const deps = { store, env: ENV, fetchFn, now: DENTRO, clasificar, verificarPeru, numerosPrueba: ['12025550100'] }
     expect(await derivarAuto('conv-1', deps)).toBe('asignada')
+    expect(store.saveClasificacion).toHaveBeenCalledWith('conv-1', { tipo: 'lead', motivo: '', peru: true })
     expect(clasificar).toHaveBeenCalledWith({ accountId: 'acc-1', conversationId: 'conv-1', numeroExtranjero: true })
     const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
     expect(JSON.parse(init.body as string)).toMatchObject({ celular: '12025550100', destino: 'ASESOR', motivo_atc: '' })
+  })
+
+  it('lead sin confirmar Perú (o verificador caído): alerta para la ATC y queda marcado', async () => {
+    for (const verificarPeru of [vi.fn(async () => false), vi.fn(async (): Promise<boolean> => { throw new Error('x') }), undefined]) {
+      const marcarAlertaExtranjero = vi.fn(async () => undefined)
+      const store = makeStore({ marcarAlertaExtranjero }, '+1 202 555 0100')
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const clasificar = vi.fn<ClasificadorDerivacion>(async () => ({ tipo: 'lead', motivo: '' }))
+      const fetchFn = okFetch({ ok: false, motivo: 'alerta_atc' })
+      const deps = { store, env: ENV, fetchFn, now: DENTRO, clasificar, verificarPeru, numerosPrueba: ['12025550100'] }
+      expect(await derivarAuto('conv-1', deps)).toBe('alerta_atc')
+      const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+      expect(JSON.parse(init.body as string)).toMatchObject({ destino: 'ATC', alerta: 'extranjero' })
+      expect(marcarAlertaExtranjero).toHaveBeenCalledWith('conv-1')
+      expect(store.assign).not.toHaveBeenCalled()
+      expect(store.appendNote).toHaveBeenCalledWith('conv-1', notaAlertaXlr9('extranjero'))
+      err.mockRestore()
+    }
+  })
+
+  it('extranjero con IA caída: alerta extranjero sin llamar al verificador', async () => {
+    const store = makeStore({}, '+1 202 555 0100')
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const clasificar = vi.fn<ClasificadorDerivacion>(async () => {
+      throw new Error('insufficient_quota')
+    })
+    const verificarPeru = vi.fn(async () => true)
+    const fetchFn = okFetch({ ok: false, motivo: 'alerta_atc' })
+    const deps = { store, env: ENV, fetchFn, now: DENTRO, clasificar, verificarPeru, numerosPrueba: ['12025550100'] }
+    expect(await derivarAuto('conv-1', deps)).toBe('alerta_atc')
+    expect(verificarPeru).not.toHaveBeenCalled()
+    const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toMatchObject({ destino: 'ATC', alerta: 'extranjero' })
+    err.mockRestore()
+  })
+
+  it('extranjero que busca trabajo: va al usuario ATC sin verificar Perú', async () => {
+    const store = makeStore({}, '+1 202 555 0100')
+    const clasificar = vi.fn<ClasificadorDerivacion>(async () => ({ tipo: 'atc', motivo: 'trabajo' }))
+    const verificarPeru = vi.fn(async () => false)
+    const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'ATC' })
+    const deps = { store, env: ENV, fetchFn, now: DENTRO, clasificar, verificarPeru, numerosPrueba: ['12025550100'] }
+    expect(await derivarAuto('conv-1', deps)).toBe('asignada')
+    expect(verificarPeru).not.toHaveBeenCalled()
+    const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    const body = JSON.parse(init.body as string)
+    expect(body).toMatchObject({ destino: 'ATC', motivo_atc: 'Busca trabajo' })
+    expect(body.alerta).toBeUndefined()
   })
 
   it('con menos de 9 dígitos queda sin_celular', async () => {
@@ -1166,7 +1233,7 @@ describe('extranjero que confirma que es para Perú', () => {
     expect(
       await derivarExtranjeroSiParaPeru('conv-1', { store, env: ENV, fetchFn, now: DENTRO, numerosPrueba: ['393338866681'], verificarPeru, clasificar }),
     ).toBe('asignada')
-    expect(store.saveClasificacion).toHaveBeenCalledWith('conv-1', lead)
+    expect(store.saveClasificacion).toHaveBeenCalledWith('conv-1', { ...lead, peru: true })
     expect(store.appendNote).toHaveBeenCalledWith('conv-1', NOTA_EXTRANJERO_PERU)
     const body = JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
     expect(body.destino).toBe('ASESOR')
@@ -1206,7 +1273,7 @@ describe('extranjero que confirma que es para Perú', () => {
     store.loadConversation = vi
       .fn()
       .mockResolvedValueOnce({ account_id: 'acc-1', channel: 'whatsapp', contact_id: 'ct-1', assigned_agent_id: 'user-atc', status: 'open', derivado_auto_at: '2026-11-24T10:00:00Z', derivacion_clasificacion: marca })
-      .mockResolvedValue({ account_id: 'acc-1', channel: 'whatsapp', contact_id: 'ct-1', assigned_agent_id: 'user-atc', status: 'open', derivacion_clasificacion: lead })
+      .mockResolvedValue({ account_id: 'acc-1', channel: 'whatsapp', contact_id: 'ct-1', assigned_agent_id: 'user-atc', status: 'open', derivacion_clasificacion: { ...lead, peru: true } })
     expect(await derivarExtranjeroSiParaPeru('conv-1', { store, env: ENV, fetchFn, now: DENTRO, numerosPrueba: ['393338866681'], verificarPeru })).toBe(
       'asignada',
     )
@@ -1259,6 +1326,41 @@ describe('extranjero que confirma que es para Perú', () => {
     expect(
       await derivarExtranjeroSiParaPeru('conv-1', { store, env: ENV, now: DENTRO, numerosPrueba: ['393338866681'], verificarPeru }),
     ).toBe('no_aplica')
+    expect(verificarPeru).not.toHaveBeenCalled()
+  })
+
+  it('en alerta para la ATC (sin asesor) y luego confirma Perú: se reabre y pasa a un asesor', async () => {
+    const marca = { tipo: 'atc', motivo: 'extranjero', alerta: true }
+    const reabrirAlertaExtranjero = vi.fn(async () => true)
+    const store = makeStore({ reabrirAlertaExtranjero }, EXT)
+    store.loadConversation = vi
+      .fn()
+      .mockResolvedValueOnce({ account_id: 'acc-1', channel: 'whatsapp', contact_id: 'ct-1', assigned_agent_id: null, status: 'open', derivado_auto_at: '2026-11-24T10:00:00Z', derivacion_clasificacion: marca })
+      .mockResolvedValue({ account_id: 'acc-1', channel: 'whatsapp', contact_id: 'ct-1', assigned_agent_id: null, status: 'open', derivacion_clasificacion: { ...lead, peru: true } })
+    const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'Rosa' })
+    const verificarPeru = vi.fn(async () => true)
+    expect(await derivarExtranjeroSiParaPeru('conv-1', { store, env: ENV, fetchFn, now: DENTRO, numerosPrueba: ['393338866681'], verificarPeru })).toBe(
+      'asignada',
+    )
+    expect(reabrirAlertaExtranjero).toHaveBeenCalledWith('conv-1')
+    // Ya confirmado: derivarAuto no vuelve a verificar.
+    expect(verificarPeru).toHaveBeenCalledTimes(1)
+    const body = JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
+    expect(body).toMatchObject({ destino: 'ASESOR' })
+    expect(store.appendNote).toHaveBeenCalledWith('conv-1', NOTA_EXTRANJERO_PERU)
+    expect(alertaExtranjeroDe(marca)).toBe(true)
+    expect(alertaExtranjeroDe({ tipo: 'atc', motivo: 'extranjero' })).toBe(false)
+  })
+
+  it('en alerta pero la ATC ya lo asignó: no aplica', async () => {
+    const verificarPeru = vi.fn(async () => true)
+    const store = makeStore(
+      { loadConversation: conv({ assigned_agent_id: 'user-7', derivado_auto_at: 'x', derivacion_clasificacion: { tipo: 'atc', motivo: 'extranjero', alerta: true } }) },
+      EXT,
+    )
+    expect(await derivarExtranjeroSiParaPeru('conv-1', { store, env: ENV, now: DENTRO, numerosPrueba: ['393338866681'], verificarPeru })).toBe(
+      'no_aplica',
+    )
     expect(verificarPeru).not.toHaveBeenCalled()
   })
 

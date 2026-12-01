@@ -91,22 +91,19 @@ describe('clasificadorOpenAi', () => {
     expect(await clasificadorOpenAi(db)(INPUT)).toEqual({ tipo: 'atc', motivo: 'trabajo' })
   })
 
-  it('IA caída, sin saldo o respuesta inválida → lead', async () => {
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+  it('IA caída, sin saldo o respuesta inválida → lanza (nunca adivina lead)', async () => {
     loadAiConfigMock.mockResolvedValue(CONFIG as never)
     generateMock.mockRejectedValueOnce(new Error('insufficient_quota'))
-    expect(await clasificadorOpenAi(db)(INPUT)).toEqual(CLASIFICACION_LEAD)
+    await expect(clasificadorOpenAi(db)(INPUT)).rejects.toThrow('insufficient_quota')
     generateMock.mockResolvedValueOnce({ data: { tipo: 'quizás' }, usage: null })
-    expect(await clasificadorOpenAi(db)(INPUT)).toEqual(CLASIFICACION_LEAD)
-    expect(err).toHaveBeenCalledTimes(2)
-    err.mockRestore()
+    await expect(clasificadorOpenAi(db)(INPUT)).rejects.toThrow('respuesta inválida')
   })
 
-  it('nunca usa otro proveedor: si la cuenta no es OpenAI, va como lead', async () => {
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    loadAiConfigMock.mockResolvedValue({ ...CONFIG, provider: 'anthropic' } as never)
-    expect(await clasificadorOpenAi(db)(INPUT)).toEqual(CLASIFICACION_LEAD)
+  it('nunca usa otro proveedor: si la cuenta no es OpenAI o no tiene IA, lanza', async () => {
+    loadAiConfigMock.mockResolvedValueOnce({ ...CONFIG, provider: 'anthropic' } as never)
+    await expect(clasificadorOpenAi(db)(INPUT)).rejects.toThrow('no es OpenAI')
+    loadAiConfigMock.mockResolvedValueOnce(null as never)
+    await expect(clasificadorOpenAi(db)(INPUT)).rejects.toThrow('no tiene IA')
     expect(generateMock).not.toHaveBeenCalled()
-    err.mockRestore()
   })
 })
