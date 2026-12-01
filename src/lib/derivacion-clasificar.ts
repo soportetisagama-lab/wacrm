@@ -13,8 +13,8 @@ import { logAiUsage } from '@/lib/ai/usage'
 //
 // Solo OpenAI, con la configuración de IA de la cuenta (`ai_configs`).
 // Si la cuenta usa otro proveedor, la IA falla, no tiene saldo o
-// responde algo inválido, va como lead (el comportamiento de antes) y
-// se registra en el log. Nunca lanza.
+// responde algo inválido, LANZA: derivarAuto no lo toma como lead, deja
+// una alerta para la ATC (motivo 'ia_fallo') y no guarda la clasificación.
 // ============================================================
 
 const LOG = '[derivacion-auto]'
@@ -34,9 +34,16 @@ const CONTEXTO_NEGOCIO_MAX = 2_000
 
 export type MotivoAtc = 'trabajo' | 'spam' | 'proveedor' | 'otro_tema' | 'extranjero'
 
-export type Clasificacion = { tipo: 'lead'; motivo: '' } | { tipo: 'atc'; motivo: MotivoAtc }
+/**
+ * `peru: true` (solo en lead): número extranjero que ya confirmó que su
+ * pedido es para Perú (verificarPeru); no se vuelve a verificar.
+ */
+export type Clasificacion = { tipo: 'lead'; motivo: ''; peru?: true } | { tipo: 'atc'; motivo: MotivoAtc }
 
 export const CLASIFICACION_LEAD: Clasificacion = { tipo: 'lead', motivo: '' }
+
+/** Lead de un número extranjero que confirmó que su pedido es para Perú. */
+export const CLASIFICACION_LEAD_PERU: Clasificacion = { tipo: 'lead', motivo: '', peru: true }
 
 /** Motivo en español legible, para el PHP (`motivo_atc`) y la nota interna. */
 export const MOTIVO_ATC_TEXTO: Readonly<Record<MotivoAtc, string>> = {
@@ -56,7 +63,7 @@ export interface ClasificarInput {
   numeroExtranjero: boolean
 }
 
-/** Clasificador inyectable en derivarAuto (los tests lo mockean). Nunca debe lanzar. */
+/** Clasificador inyectable en derivarAuto (los tests lo mockean). Lanza si la IA falla. */
 export type ClasificadorDerivacion = (input: ClasificarInput) => Promise<Clasificacion>
 
 const SCHEMA = {
@@ -159,51 +166,39 @@ async function cargarLineas(db: SupabaseClient, conversationId: string, limit: n
     .filter((l): l is LineaConversacion => l !== null)
 }
 
-/** Clasificador real: OpenAI con la configuración de IA de la cuenta. Nunca lanza. */
+/**
+ * Clasificador real: OpenAI con la configuración de IA de la cuenta.
+ * Lanza si no hay IA OpenAI activa, si la llamada falla (sin saldo,
+ * caída, timeout) o si la respuesta no es válida: nunca adivina "lead".
+ */
 export function clasificadorOpenAi(db: SupabaseClient): ClasificadorDerivacion {
   return async ({ accountId, conversationId, numeroExtranjero }) => {
-    try {
-      const config = await loadAiConfig(db, accountId)
-      if (!config) {
-        console.error(LOG, 'clasificación: la cuenta no tiene IA activa; va como lead', { conversationId })
-        return CLASIFICACION_LEAD
-      }
-      if (config.provider !== 'openai') {
-        console.error(LOG, 'clasificación: la IA de la cuenta no es OpenAI; va como lead', { conversationId })
-        return CLASIFICACION_LEAD
-      }
-      const lineas = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
-      const result = await generateOpenAiStructured({
-        apiKey: config.apiKey,
-        model: config.model,
-        systemPrompt: buildClasificarPrompt(config.systemPrompt),
-        messages: [{ role: 'user', content: armarTranscripcion(lineas, numeroExtranjero) }],
-        timeoutMs: CLASIFICAR_TIMEOUT_MS,
-        schema: SCHEMA as unknown as Record<string, unknown>,
-        toolName: TOOL_NAME,
-        temperature: CLASIFICAR_TEMPERATURA,
-      })
-      void logAiUsage(db, {
-        accountId,
-        conversationId,
-        mode: 'context_classification',
-        provider: config.provider,
-        model: config.model,
-        usage: result.usage,
-      })
-      const parsed = parseClasificacion(result.data)
-      if (!parsed) {
-        console.error(LOG, 'clasificación: respuesta inválida de la IA; va como lead', { conversationId })
-        return CLASIFICACION_LEAD
-      }
-      console.log(LOG, `clasificación: ${parsed.tipo}${parsed.motivo ? ` (${parsed.motivo})` : ''}`, { conversationId })
-      return parsed
-    } catch (err) {
-      console.error(LOG, 'clasificación falló; va como lead:', err instanceof Error ? err.message : err, {
-        conversationId,
-      })
-      return CLASIFICACION_LEAD
-    }
+    const config = await loadAiConfig(db, accountId)
+    if (!config) throw new Error('la cuenta no tiene IA activa')
+    if (config.provider !== 'openai') throw new Error('la IA de la cuenta no es OpenAI')
+    const lineas = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
+    const result = await generateOpenAiStructured({
+      apiKey: config.apiKey,
+      model: config.model,
+      systemPrompt: buildClasificarPrompt(config.systemPrompt),
+      messages: [{ role: 'user', content: armarTranscripcion(lineas, numeroExtranjero) }],
+      timeoutMs: CLASIFICAR_TIMEOUT_MS,
+      schema: SCHEMA as unknown as Record<string, unknown>,
+      toolName: TOOL_NAME,
+      temperature: CLASIFICAR_TEMPERATURA,
+    })
+    void logAiUsage(db, {
+      accountId,
+      conversationId,
+      mode: 'context_classification',
+      provider: config.provider,
+      model: config.model,
+      usage: result.usage,
+    })
+    const parsed = parseClasificacion(result.data)
+    if (!parsed) throw new Error('respuesta inválida de la IA')
+    console.log(LOG, `clasificación: ${parsed.tipo}${parsed.motivo ? ` (${parsed.motivo})` : ''}`, { conversationId })
+    return parsed
   }
 }
 
