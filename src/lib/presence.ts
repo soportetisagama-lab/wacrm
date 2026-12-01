@@ -13,14 +13,15 @@
 // ============================================================
 
 /** How often the active client heartbeats its own presence row. */
-export const HEARTBEAT_MS = 30_000;
+export const HEARTBEAT_MS = 60_000;
 
 /**
  * A member whose last heartbeat is older than this is treated as
- * offline regardless of its stored status. ~2.5 missed beats, so a
- * single dropped heartbeat doesn't flap a member offline.
+ * offline regardless of its stored status. ~2.5 heartbeats, so a
+ * single dropped heartbeat (or a viewer's 30 s poll lag) doesn't flap
+ * a member offline.
  */
-export const OFFLINE_AFTER_MS = 75_000;
+export const OFFLINE_AFTER_MS = 150_000;
 
 /** No input / hidden tab for this long flips the client to 'away'. */
 export const IDLE_AFTER_MS = 5 * 60_000;

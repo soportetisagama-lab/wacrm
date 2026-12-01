@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { showBrowserNotification } from "@/lib/notifications/browser-push";
-import type { Message } from "@/types";
+import { useRealtimeHub } from "@/hooks/use-realtime-hub";
 
 /**
  * AssignedMessageNotifier — headless. Mount ONCE in the desktop dashboard
@@ -27,6 +27,7 @@ import type { Message } from "@/types";
 export function AssignedMessageNotifier() {
   const { user } = useAuth();
   const userId = user?.id;
+  const { onMessage } = useRealtimeHub();
   const router = useRouter();
   const t = useTranslations("Inbox.page");
   // A plain string dep, so a new `t` identity never resubscribes the channel.
@@ -36,53 +37,48 @@ export function AssignedMessageNotifier() {
     if (!userId) return;
     const supabase = createClient();
 
-    const channel = supabase
-      .channel("assigned-message-notifier")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "messages" },
-        async (payload) => {
-          const msg = payload.new as Message;
-          if (msg.sender_type !== "customer") return;
+    // Shared dashboard channel (RealtimeHubProvider) — no own subscription.
+    const off = onMessage(async (event) => {
+      if (event.eventType !== "INSERT") return;
+      const msg = event.new;
+      if (msg.sender_type !== "customer") return;
 
-          // Actually looking at this conversation right now → no banner.
-          const params = new URLSearchParams(window.location.search);
-          const viewingIt =
-            window.location.pathname === "/inbox" &&
-            params.get("c") === msg.conversation_id &&
-            document.visibilityState === "visible" &&
-            document.hasFocus();
-          if (viewingIt) return;
+      // Actually looking at this conversation right now → no banner.
+      const params = new URLSearchParams(window.location.search);
+      const viewingIt =
+        window.location.pathname === "/inbox" &&
+        params.get("c") === msg.conversation_id &&
+        document.visibilityState === "visible" &&
+        document.hasFocus();
+      if (viewingIt) return;
 
-          const { data: conv } = await supabase
-            .from("conversations")
-            .select("assigned_agent_id, contact:contacts(name, phone)")
-            .eq("id", msg.conversation_id)
-            .maybeSingle();
-          if (!conv || conv.assigned_agent_id !== userId) return;
+      const { data: conv } = await supabase
+        .from("conversations")
+        .select("assigned_agent_id, contact:contacts(name, phone)")
+        .eq("id", msg.conversation_id)
+        .maybeSingle();
+      if (!conv || conv.assigned_agent_id !== userId) return;
 
-          const contact = (Array.isArray(conv.contact) ? conv.contact[0] : conv.contact) as
-            | { name: string | null; phone: string | null }
-            | null
-            | undefined;
-          showBrowserNotification(
-            contact?.name || contact?.phone || fallbackTitle,
-            {
-              body: msg.content_text || undefined,
-              // Same tag as the inbox page's notifier so the OS collapses
-              // a burst of messages from one chat into a single banner.
-              tag: `message-${msg.conversation_id}`,
-              onClick: () => router.push(`/inbox?c=${msg.conversation_id}`),
-            },
-          );
+      const contact = (Array.isArray(conv.contact) ? conv.contact[0] : conv.contact) as
+        | { name: string | null; phone: string | null }
+        | null
+        | undefined;
+      showBrowserNotification(
+        contact?.name || contact?.phone || fallbackTitle,
+        {
+          body: msg.content_text || undefined,
+          // Same tag as the inbox page's notifier so the OS collapses
+          // a burst of messages from one chat into a single banner.
+          tag: `message-${msg.conversation_id}`,
+          onClick: () => router.push(`/inbox?c=${msg.conversation_id}`),
         },
-      )
-      .subscribe();
+      );
+    });
 
     return () => {
-      supabase.removeChannel(channel);
+      off();
     };
-  }, [userId, router, fallbackTitle]);
+  }, [userId, router, fallbackTitle, onMessage]);
 
   return null;
 }
