@@ -13,8 +13,8 @@ import { logAiUsage } from '@/lib/ai/usage'
 //
 // Solo OpenAI, con la configuración de IA de la cuenta (`ai_configs`).
 // Si la cuenta usa otro proveedor, la IA falla, no tiene saldo o
-// responde algo inválido, LANZA: derivarAuto no lo toma como lead, deja
-// una alerta para la ATC (motivo 'ia_fallo') y no guarda la clasificación.
+// responde algo inválido, LANZA: derivarAuto no guarda la clasificación;
+// el número peruano va como lead y el extranjero como alerta para la ATC.
 // ============================================================
 
 const LOG = '[derivacion-auto]'

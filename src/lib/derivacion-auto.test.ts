@@ -695,31 +695,20 @@ describe('clasificación lead / ATC', () => {
     expect(esNumeroExtranjero('926843129')).toBe(false)
   })
 
-  it('IA caída → alerta para la ATC (ia_fallo), nunca lead ni se guarda', async () => {
+  it('IA caída con número peruano → lead a un asesor, sin alerta ni ATC y sin guardar', async () => {
     const store = makeStore()
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     const clasificar = vi.fn<ClasificadorDerivacion>(async () => {
       throw new Error('insufficient_quota')
     })
-    const fetchFn = okFetch({ ok: false, motivo: 'alerta_atc' })
-    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, clasificar })).toBe('alerta_atc')
-    expect(bodyDe(fetchFn)).toMatchObject({ destino: 'ATC', alerta: 'ia_fallo' })
-    expect(store.saveClasificacion).not.toHaveBeenCalled()
-    expect(store.assign).not.toHaveBeenCalled()
-    expect(store.appendNote).toHaveBeenCalledWith('conv-1', notaAlertaXlr9('ia_fallo'))
-    expect(err).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('clasificación'), 'insufficient_quota', expect.anything())
-    err.mockRestore()
-  })
-
-  it('IA caída con un PHP que no conoce `alerta`: va al usuario ATC, no a un asesor', async () => {
-    const store = makeStore()
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const clasificar = vi.fn<ClasificadorDerivacion>(async () => {
-      throw new Error('insufficient_quota')
-    })
-    const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'ATC' })
+    const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'Luis' })
     expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, clasificar })).toBe('asignada')
-    expect(bodyDe(fetchFn)).toMatchObject({ destino: 'ATC', motivo_atc: 'La IA no pudo clasificar el chat' })
+    const body = bodyDe(fetchFn)
+    expect(body).toMatchObject({ destino: 'ASESOR', motivo_atc: '' })
+    expect(body.alerta).toBeUndefined()
+    expect(store.saveClasificacion).not.toHaveBeenCalled()
+    expect(store.appendNote).toHaveBeenCalledWith('conv-1', 'Derivado automáticamente a Luis (XLR8)')
+    expect(err).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('clasificación'), 'insufficient_quota', expect.anything())
     err.mockRestore()
   })
 
