@@ -608,25 +608,27 @@ export function MessageThread({
     };
   }, [conversationId, resyncToken]);
 
-  // Reactions realtime subscription per conversation. Subscribing here
-  // (not at the page level) keeps the channel scoped to the visible
-  // conversation and avoids cross-conversation chatter on a busy inbox.
+  // Reactions realtime: ONE stable channel for the thread's lifetime,
+  // filtered by conversation_id in the client. A per-conversation
+  // channel (with a server-side filter) was torn down and recreated on
+  // every chat switch, churning realtime.subscription rows in the
+  // database. RLS already scopes which reaction rows reach this user.
+  const reactionsConvRef = useRef<string | null | undefined>(conversationId);
   useEffect(() => {
-    if (!conversationId) return;
+    reactionsConvRef.current = conversationId;
+  }, [conversationId]);
+
+  useEffect(() => {
     const supabase = createClient();
 
     const channel = supabase
-      .channel(`reactions:${conversationId}`)
+      .channel('thread-reactions')
       .on(
         'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'message_reactions',
-          filter: `conversation_id=eq.${conversationId}`,
-        },
+        { event: 'INSERT', schema: 'public', table: 'message_reactions' },
         (payload) => {
           const row = payload.new as MessageReaction;
+          if (row.conversation_id !== reactionsConvRef.current) return;
           setReactions((prev) => {
             if (prev.some((r) => r.id === row.id)) return prev;
             // Swap any matching optimistic temp row for the real one so
@@ -649,26 +651,20 @@ export function MessageThread({
       )
       .on(
         'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'message_reactions',
-          filter: `conversation_id=eq.${conversationId}`,
-        },
+        { event: 'UPDATE', schema: 'public', table: 'message_reactions' },
         (payload) => {
           const row = payload.new as MessageReaction;
+          if (row.conversation_id !== reactionsConvRef.current) return;
           setReactions((prev) => prev.map((r) => (r.id === row.id ? row : r)));
         }
       )
       .on(
         'postgres_changes',
-        {
-          event: 'DELETE',
-          schema: 'public',
-          table: 'message_reactions',
-          filter: `conversation_id=eq.${conversationId}`,
-        },
+        { event: 'DELETE', schema: 'public', table: 'message_reactions' },
         (payload) => {
+          // DELETE payloads may carry only the primary key; matching by
+          // id against the current list is enough (other chats' ids are
+          // never in it).
           const old = payload.old as Partial<MessageReaction>;
           if (!old?.id) return;
           setReactions((prev) => prev.filter((r) => r.id !== old.id));
@@ -679,7 +675,7 @@ export function MessageThread({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [conversationId]);
+  }, []);
 
   // Clear any in-progress reply draft when the active conversation changes —
   // a quote pulled from conversation A shouldn't bleed into conversation B.
