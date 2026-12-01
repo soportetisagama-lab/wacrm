@@ -14,6 +14,7 @@ import { AssignedMessageNotifier } from "@/components/presence/assigned-message-
 import { PendingRepliesReminder } from "@/components/presence/pending-replies-reminder";
 import { IncomingCallManager } from "@/components/calls/incoming-call-manager";
 import { TotalUnreadProvider } from "@/hooks/use-total-unread";
+import { RealtimeHubProvider } from "@/hooks/use-realtime-hub";
 import { UnreadNotificationsProvider } from "@/hooks/use-unread-notifications";
 import { isEmbeddedApp, isInboxThreadRoute } from "@/lib/mobile-app";
 import { useMobileThreadOpen } from "@/hooks/use-mobile-thread-open";
@@ -118,6 +119,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   // bar's badge dots both read them.
   if (embedded) {
     return (
+      <RealtimeHubProvider>
       <UnreadNotificationsProvider>
         <TotalUnreadProvider>
           {/* WhatsApp voice calls ring here too (inbox open or not). */}
@@ -132,6 +134,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           </Suspense>
         </TotalUnreadProvider>
       </UnreadNotificationsProvider>
+      </RealtimeHubProvider>
     );
   }
 
@@ -140,7 +143,10 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
     // provider each keeps a single Supabase channel behind them
     // instead of every consumer opening its own (see the providers'
     // doc comments for why a second subscription on the same fixed
-    // channel name used to crash).
+    // channel name used to crash). RealtimeHubProvider owns the ONE
+    // messages/conversations channel shared by the Bandeja, the unread
+    // count and the assigned-message notifier.
+    <RealtimeHubProvider>
     <UnreadNotificationsProvider>
       <TotalUnreadProvider>
         <div className="flex h-screen overflow-hidden bg-background">
@@ -167,6 +173,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         </div>
       </TotalUnreadProvider>
     </UnreadNotificationsProvider>
+    </RealtimeHubProvider>
   );
 }
 

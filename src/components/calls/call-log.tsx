@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { useTranslations } from "next-intl";
 import { PhoneIncoming, PhoneMissed, PhoneOutgoing } from "lucide-react";
@@ -24,37 +24,60 @@ export function useConversationCalls(
 ): ThreadCall[] {
   const [calls, setCalls] = useState<ThreadCall[]>([]);
 
+  // Bumped by the realtime listener below to trigger a reload of the
+  // current conversation's calls.
+  const [reloadToken, setReloadToken] = useState(0);
+
   useEffect(() => {
     if (!conversationId) return;
     const supabase = createClient();
     let cancelled = false;
-    const load = async () => {
+    (async () => {
       const { data } = await supabase
         .from("whatsapp_calls")
         .select("id, status, duration_seconds, created_at, direction")
         .eq("conversation_id", conversationId)
         .order("created_at", { ascending: true });
       if (!cancelled) setCalls((data as ThreadCall[]) ?? []);
+    })();
+    return () => {
+      cancelled = true;
     };
-    void load();
+  }, [conversationId, resyncToken, reloadToken]);
+
+  // ONE stable channel for the hook's lifetime, filtered by
+  // conversation_id in the client — a per-conversation channel was torn
+  // down and recreated on every chat switch (and every resync),
+  // churning realtime.subscription rows. RLS already scopes the rows.
+  const convRef = useRef(conversationId);
+  useEffect(() => {
+    convRef.current = conversationId;
+  }, [conversationId]);
+
+  useEffect(() => {
+    const supabase = createClient();
     const channel = supabase
-      .channel(`calls:${conversationId}`)
+      .channel("thread-calls")
       .on(
         "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "whatsapp_calls",
-          filter: `conversation_id=eq.${conversationId}`,
+        { event: "*", schema: "public", table: "whatsapp_calls" },
+        (payload) => {
+          const current = convRef.current;
+          if (!current) return;
+          const row = (payload.eventType === "DELETE" ? payload.old : payload.new) as {
+            conversation_id?: string | null;
+          };
+          // DELETE payloads may lack conversation_id (primary key only):
+          // reload to be safe — deletes are rare.
+          if (row.conversation_id && row.conversation_id !== current) return;
+          setReloadToken((n) => n + 1);
         },
-        () => void load(),
       )
       .subscribe();
     return () => {
-      cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [conversationId, resyncToken]);
+  }, []);
 
   return conversationId ? calls : [];
 }
