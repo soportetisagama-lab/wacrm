@@ -1,36 +1,38 @@
 "use client";
 
 import { useEffect, useRef, useCallback, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
 import type { Message, Conversation } from "@/types";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-
-interface RealtimeEvent<T> {
-  eventType: "INSERT" | "UPDATE" | "DELETE";
-  new: T;
-  old: Partial<T>;
-}
+import { useRealtimeHub, type RealtimeEvent } from "@/hooks/use-realtime-hub";
 
 interface UseRealtimeOptions {
-  channelName: string;
+  /**
+   * Kept for API compatibility. All consumers now share the single
+   * dashboard channel owned by RealtimeHubProvider, so the name is not
+   * used to open a channel anymore.
+   */
+  channelName?: string;
   onMessageEvent?: (event: RealtimeEvent<Message>) => void;
   onConversationEvent?: (event: RealtimeEvent<Conversation>) => void;
   enabled?: boolean;
 }
 
+/**
+ * Messages + conversations realtime for a page. Listens on the shared
+ * dashboard channel (see use-realtime-hub.tsx) instead of opening its
+ * own, so the database only fans these changes out once per tab.
+ */
 export function useRealtime({
-  channelName,
   onMessageEvent,
   onConversationEvent,
   enabled = true,
 }: UseRealtimeOptions) {
-  const channelRef = useRef<RealtimeChannel | null>(null);
-  const [isConnected, setIsConnected] = useState(false);
+  const hub = useRealtimeHub();
+  const [detached, setDetached] = useState(false);
 
-  // Store latest callbacks in refs to avoid re-subscribing when the
+  // Store latest callbacks in refs to avoid re-registering when the
   // parent re-renders with fresh closures. Assigned inside an effect
   // so the mutation doesn't happen during render (React 19's refs
-  // rule) — subscribers only read `.current` inside async Realtime
+  // rule) — listeners only read `.current` inside async Realtime
   // callbacks, which always run after the render that updates it.
   const onMessageRef = useRef(onMessageEvent);
   const onConversationRef = useRef(onConversationEvent);
@@ -39,56 +41,22 @@ export function useRealtime({
     onConversationRef.current = onConversationEvent;
   });
 
+  const active = enabled && !detached;
+  const { onMessage, onConversation } = hub;
+
   useEffect(() => {
-    if (!enabled) return;
-
-    const supabase = createClient();
-
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
-        (payload) => {
-          onMessageRef.current?.({
-            eventType: payload.eventType as RealtimeEvent<Message>["eventType"],
-            new: payload.new as Message,
-            old: payload.old as Partial<Message>,
-          });
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
-          onConversationRef.current?.({
-            eventType: payload.eventType as RealtimeEvent<Conversation>["eventType"],
-            new: payload.new as Conversation,
-            old: payload.old as Partial<Conversation>,
-          });
-        }
-      )
-      .subscribe((status) => {
-        setIsConnected(status === "SUBSCRIBED");
-      });
-
-    channelRef.current = channel;
-
+    if (!active) return;
+    const offMessage = onMessage((e) => onMessageRef.current?.(e));
+    const offConversation = onConversation((e) => onConversationRef.current?.(e));
     return () => {
-      supabase.removeChannel(channel);
-      channelRef.current = null;
-      setIsConnected(false);
+      offMessage();
+      offConversation();
     };
-  }, [channelName, enabled]);
+  }, [active, onMessage, onConversation]);
 
   const unsubscribe = useCallback(() => {
-    if (channelRef.current) {
-      const supabase = createClient();
-      supabase.removeChannel(channelRef.current);
-      channelRef.current = null;
-      setIsConnected(false);
-    }
+    setDetached(true);
   }, []);
 
-  return { isConnected, unsubscribe };
+  return { isConnected: active && hub.isConnected, unsubscribe };
 }
