@@ -56,8 +56,8 @@ import { esFeriado, feriadosPausanDerivacion } from '@/lib/feriados-peru'
 // Clasificación (lib/derivacion-clasificar.ts): justo antes de llamar al
 // PHP, la IA (solo OpenAI) decide si es un lead real (destino ASESOR) o
 // un caso para ATC (trabajo, spam, proveedor, otro tema, extranjero con
-// pedido fuera de Perú). Si la IA falla, NO va como lead: el PHP deja una
-// alerta para la ATC (alertas_derivacion.php, motivo 'ia_fallo').
+// pedido fuera de Perú). Si la IA falla con un número peruano, va como
+// lead a un asesor (sin guardar la clasificación); nunca a ATC.
 //
 // Número extranjero: nunca va a un asesor sin que verificarPeru confirme
 // que su pedido es para Perú. Sin confirmación (o si la IA falla), el PHP
@@ -107,18 +107,18 @@ export function notaAlertaAtc(nombre: string, fecha: string): string {
 
 /**
  * Alerta para la ATC que pide XLR9 (campo `alerta` del JSON al PHP):
- *  - 'extranjero': número extranjero sin confirmar que su pedido es para Perú.
- *  - 'ia_fallo': la IA no pudo clasificar el chat (sin saldo, caída…).
+ * 'extranjero' = número extranjero sin confirmar que su pedido es para
+ * Perú. (El PHP también acepta 'ia_fallo', que XLR9 ya no usa: con la IA
+ * caída, el número peruano va como lead.)
  */
-export type MotivoAlerta = 'extranjero' | 'ia_fallo'
+export type MotivoAlerta = 'extranjero'
 
 /** Motivo legible (va en `motivo_atc` y en la nota). */
 export const MOTIVO_ALERTA_TEXTO: Readonly<Record<MotivoAlerta, string>> = {
   extranjero: 'Número extranjero sin confirmar que es para Perú',
-  ia_fallo: 'La IA no pudo clasificar el chat',
 }
 
-/** Nota cuando XLR9 dejó una alerta para la ATC (extranjero sin confirmar o IA caída). */
+/** Nota cuando XLR9 dejó una alerta para la ATC (extranjero sin confirmar Perú). */
 export function notaAlertaXlr9(motivo: MotivoAlerta): string {
   return `${NOTA_ALERTA_ATC} ${MOTIVO_ALERTA_TEXTO[motivo]}. La ATC decide en XLR8 (Alertas de derivación).`
 }
@@ -514,7 +514,10 @@ export interface DerivacionDeps {
   /** Hora actual (inyectable en los tests). */
   now?: Date
   horario?: HorarioDerivacion
-  /** Clasificador lead/ATC; sin él, todo va como lead. Si lanza, va como alerta para la ATC. */
+  /**
+   * Clasificador lead/ATC; sin él, todo va como lead. Si lanza: número
+   * peruano → lead (sin guardar); extranjero → alerta para la ATC.
+   */
   clasificar?: ClasificadorDerivacion
   /**
    * Número extranjero: confirma si su pedido es para Perú antes de
@@ -555,7 +558,7 @@ export function clasificacionGuardada(valor: unknown): Clasificacion | null {
 
 /**
  * Clasifica. Sin clasificador: lead sin guardar (`confiable` false). Si
- * el clasificador falla: null (no es lead; va como alerta para la ATC).
+ * el clasificador falla: null (peruano → lead sin guardar; extranjero → alerta).
  */
 async function clasificarSeguro(
   deps: DerivacionDeps,
@@ -565,7 +568,7 @@ async function clasificarSeguro(
   try {
     return { clasificacion: await deps.clasificar(input), confiable: true }
   } catch (err) {
-    console.error(LOG, 'clasificación falló; va como alerta para la ATC:', err instanceof Error ? err.message : err, {
+    console.error(LOG, 'clasificación falló (peruano: lead; extranjero: alerta):', err instanceof Error ? err.message : err, {
       conversationId: input.conversationId,
     })
     return null
@@ -693,8 +696,10 @@ export async function derivarAuto(
         numeroExtranjero: extranjero,
       })
       if (!r) {
-        // La IA falló: no se adivina "lead" ni se guarda nada.
-        alerta = extranjero ? 'extranjero' : 'ia_fallo'
+        // La IA falló: el peruano va como lead (como antes) y el extranjero
+        // como alerta. No se guarda: el reintento vuelve a clasificar.
+        if (extranjero) alerta = 'extranjero'
+        else clasificacion = CLASIFICACION_LEAD
       } else {
         clasificacion = r.clasificacion
         if (r.confiable) await store.saveClasificacion(conversationId, clasificacion).catch(() => undefined)
