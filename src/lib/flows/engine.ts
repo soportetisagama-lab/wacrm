@@ -3317,6 +3317,37 @@ async function endRun(
     .eq("id", runId);
 }
 
+/** True for the "solo atendemos Perú" notice: a send_buttons node whose
+ *  only button is the Perú confirmation ("Sí, estoy en Perú"). */
+export function isPeruNoticeNode(node: Pick<FlowNodeRow, "node_type" | "config"> | null | undefined): boolean {
+  if (!node || node.node_type !== "send_buttons") return false;
+  const buttons = (node.config as unknown as Partial<SendButtonsNodeConfig> | null)?.buttons ?? [];
+  return buttons.length === 1 && /\bperu\b/.test(foldDiacritics((buttons[0]?.title ?? "").toLowerCase()));
+}
+
+/**
+ * Active run of this contact waiting on the "solo atendemos Perú" notice
+ * (isPeruNoticeNode), or null. Used by lib/extranjero-fuera-peru.ts to
+ * catch a typed "No" before the flow treats it as an unmatched reply.
+ */
+export async function findPeruNoticeRun(accountId: string, contactId: string): Promise<string | null> {
+  const db = supabaseAdmin();
+  const run = await loadActiveRunForContact(db, accountId, contactId);
+  if (!run?.current_node_key) return null;
+  const { data } = await db
+    .from("flow_nodes")
+    .select("node_type, config")
+    .eq("flow_id", run.flow_id)
+    .eq("node_key", run.current_node_key)
+    .maybeSingle();
+  return isPeruNoticeNode(data as Pick<FlowNodeRow, "node_type" | "config"> | null) ? run.id : null;
+}
+
+/** Ends the Perú-notice run once the customer said they are not in Perú. */
+export async function endPeruNoticeRun(runId: string): Promise<void> {
+  await endRun(supabaseAdmin(), runId, "completed", "extranjero_fuera_peru");
+}
+
 // ============================================================
 // The synchronous advance loop. Walks through auto-advance nodes
 // until it hits one that suspends (send_buttons/send_list) or
