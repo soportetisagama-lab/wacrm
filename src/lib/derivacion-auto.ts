@@ -11,6 +11,7 @@ import {
   verificadorPeruOpenAi,
   type Clasificacion,
   type ClasificadorDerivacion,
+  type ResultadoPeru,
   type VerificadorPeru,
 } from '@/lib/derivacion-clasificar'
 import { esFeriado, feriadosPausanDerivacion } from '@/lib/feriados-peru'
@@ -60,10 +61,13 @@ import { esFeriado, feriadosPausanDerivacion } from '@/lib/feriados-peru'
 // lead a un asesor (sin guardar la clasificación); nunca a ATC.
 //
 // Número extranjero: nunca va a un asesor sin que verificarPeru confirme
-// que su pedido es para Perú. Sin confirmación (o si la IA falla), el PHP
-// deja una alerta para la ATC (motivo 'extranjero') y el chat queda
-// marcado (`alerta: true`): si después confirma Perú,
-// derivarExtranjeroSiParaPeru lo reabre y lo deriva a un asesor.
+// que su pedido es para Perú. Si OpenAI responde y no lo confirma (dijo
+// que no está en Perú o no está claro), va como lead ATC normal (destino
+// ATC, sin alerta) y el chat queda marcado (`atc_user`). Solo si OpenAI no
+// responde (sin token o sin saldo) el PHP deja una alerta para la ATC
+// (motivo 'extranjero', `alerta: true`). En ambos casos, si después
+// confirma Perú, derivarExtranjeroSiParaPeru lo reabre y lo deriva a un
+// asesor.
 // ============================================================
 
 /**
@@ -107,18 +111,19 @@ export function notaAlertaAtc(nombre: string, fecha: string): string {
 
 /**
  * Alerta para la ATC que pide XLR9 (campo `alerta` del JSON al PHP):
- * 'extranjero' = número extranjero sin confirmar que su pedido es para
- * Perú. (El PHP también acepta 'ia_fallo', que XLR9 ya no usa: con la IA
+ * 'extranjero' = número extranjero del que no se pudo saber si su pedido
+ * es para Perú porque OpenAI no respondió (sin token o sin saldo). Si
+ * OpenAI responde y no lo confirma, va como lead ATC normal. (El PHP también acepta 'ia_fallo', que XLR9 ya no usa: con la IA
  * caída, el número peruano va como lead.)
  */
 export type MotivoAlerta = 'extranjero'
 
 /** Motivo legible (va en `motivo_atc` y en la nota). */
 export const MOTIVO_ALERTA_TEXTO: Readonly<Record<MotivoAlerta, string>> = {
-  extranjero: 'Número extranjero sin confirmar que es para Perú',
+  extranjero: 'Número extranjero: la IA no pudo verificar si es para Perú',
 }
 
-/** Nota cuando XLR9 dejó una alerta para la ATC (extranjero sin confirmar Perú). */
+/** Nota cuando XLR9 dejó una alerta para la ATC (extranjero, OpenAI sin responder). */
 export function notaAlertaXlr9(motivo: MotivoAlerta): string {
   return `${NOTA_ALERTA_ATC} ${MOTIVO_ALERTA_TEXTO[motivo]}. La ATC decide en XLR8 (Alertas de derivación).`
 }
@@ -155,6 +160,14 @@ export function notaEsperaAsesor(nombre: string): string {
  * resumen: esto le agrega las líneas de derivación que ya había, para
  * que el asesor no las pierda.
  */
+/**
+ * Nota del extranjero que dijo que NO está en Perú (lib/extranjero-fuera-peru.ts):
+ * el bot se despidió y quedó en pausa en ese chat. Mientras siga la nota y
+ * la IA apagada en el chat, el bot no responde.
+ */
+export const NOTA_EXTRANJERO_FUERA_PERU =
+  'Extranjero fuera de Perú: el cliente dijo que no está en Perú; el bot se despidió y quedó en pausa. Va a ATC.'
+
 export function conservarNotasDerivacion(anterior: string | null | undefined, nuevo: string): string {
   const notas = (anterior ?? '')
     .split('\n')
@@ -165,6 +178,7 @@ export function conservarNotasDerivacion(anterior: string | null | undefined, nu
         l.startsWith(NOTA_CLIENTE_REGISTRADO) ||
         l.startsWith(NOTA_ESPERA_ASESOR) ||
         l.startsWith(NOTA_ALERTA_ATC) ||
+        l === NOTA_EXTRANJERO_FUERA_PERU ||
         l.startsWith(NOTA_PLANTILLA_PREFIJO) ||
         l === NOTA_EN_COLA ||
         l === NOTA_EN_TURNO ||
@@ -451,6 +465,12 @@ export interface DerivacionStore {
    */
   reabrirAlertaExtranjero?(conversationId: string): Promise<boolean>
   /**
+   * Extranjero en alerta (sin asesor) que dijo que NO está en Perú: lo deja
+   * como ATC extranjero y quita el reclamo para derivarlo como lead ATC
+   * normal. false si ya no aplica.
+   */
+  reabrirAlertaExtranjeroComoAtc?(conversationId: string): Promise<boolean>
+  /**
    * Extranjero sin asesor que confirmó Perú: guarda la clasificación lead
    * solo si sigue sin reclamar (`derivado_auto_at` null). false si no.
    */
@@ -541,7 +561,8 @@ export interface DerivacionDeps {
   clasificar?: ClasificadorDerivacion
   /**
    * Número extranjero: confirma si su pedido es para Perú antes de
-   * derivarlo a un asesor. Sin él (o si falla) cuenta como no confirmado.
+   * derivarlo a un asesor. Sin él (o si falla) cuenta como 'error':
+   * alerta para la ATC.
    */
   verificarPeru?: VerificadorPeru
   /** Solo para los tests: reemplaza NUMEROS_PRUEBA. */
@@ -595,16 +616,23 @@ async function clasificarSeguro(
   }
 }
 
-/** True solo si verificarPeru confirma Perú; sin verificador o si falla, false. */
-async function peruConfirmado(deps: DerivacionDeps, accountId: string, conversationId: string): Promise<boolean> {
-  if (!deps.verificarPeru) return false
+/** Resultado de verificarPeru; sin verificador o si lanza, 'error' (OpenAI no respondió). */
+async function verificarPeruSeguro(
+  deps: DerivacionDeps,
+  accountId: string,
+  conversationId: string,
+): Promise<ResultadoPeru> {
+  if (!deps.verificarPeru) return 'error'
   try {
-    return (await deps.verificarPeru({ accountId, conversationId })) === true
+    return await deps.verificarPeru({ accountId, conversationId })
   } catch (err) {
     console.error(LOG, 'verificación de Perú falló:', err instanceof Error ? err.message : err, { conversationId })
-    return false
+    return 'error'
   }
 }
+
+/** Extranjero que no confirmó Perú (OpenAI respondió): lead ATC normal. */
+const CLASIFICACION_ATC_EXTRANJERO: Clasificacion = { tipo: 'atc', motivo: 'extranjero' }
 
 /** Motivos ATC que no son un posible lead: van al usuario ATC aunque el número sea extranjero. */
 const MOTIVOS_ATC_DIRECTO: readonly string[] = ['trabajo', 'spam', 'proveedor', 'otro_tema']
@@ -733,12 +761,17 @@ export async function derivarAuto(
       (clasificacion.tipo === 'lead'
         ? clasificacion.peru !== true
         : !MOTIVOS_ATC_DIRECTO.includes(clasificacion.motivo))
+    // OpenAI responde y no confirma Perú: lead ATC normal, sin alerta. La
+    // alerta queda solo para cuando OpenAI no responde.
     if (!alerta && necesitaPeru) {
-      if (await peruConfirmado(deps, conv.account_id, conversationId)) {
+      const peru = await verificarPeruSeguro(deps, conv.account_id, conversationId)
+      if (peru === 'peru') {
         clasificacion = CLASIFICACION_LEAD_PERU
         await store.saveClasificacion(conversationId, clasificacion).catch(() => undefined)
-      } else {
+      } else if (peru === 'error') {
         alerta = 'extranjero'
+      } else {
+        clasificacion = CLASIFICACION_ATC_EXTRANJERO
       }
     }
     // Extranjero en alerta: si el PHP aún no conoce `alerta` y lo envía al
@@ -1113,6 +1146,20 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
       }
       return (data ?? []).length > 0
     },
+    async reabrirAlertaExtranjeroComoAtc(conversationId) {
+      const { data, error } = await db
+        .from('conversations')
+        .update({ derivado_auto_at: null, derivacion_clasificacion: CLASIFICACION_ATC_EXTRANJERO })
+        .eq('id', conversationId)
+        .not('derivado_auto_at', 'is', null)
+        .eq('derivacion_clasificacion->>alerta', 'true')
+        .select('id')
+      if (error) {
+        console.error(LOG, 'no se pudo pasar la alerta del extranjero a ATC:', error.message, { conversationId })
+        return false
+      }
+      return (data ?? []).length > 0
+    },
     async marcarLeadSinReclamo(conversationId) {
       const { data, error } = await db
         .from('conversations')
@@ -1394,7 +1441,7 @@ export async function derivarExtranjeroSiParaPeru(
       if (conv.derivado_auto_at) return 'no_aplica'
       if (conv.assigned_agent_id && !(await store.esPerfilSinNumero?.(conv.assigned_agent_id))) return 'no_aplica'
     }
-    if (!(await deps.verificarPeru({ accountId: conv.account_id, conversationId }))) return 'sin_confirmar'
+    if ((await deps.verificarPeru({ accountId: conv.account_id, conversationId })) !== 'peru') return 'sin_confirmar'
     let r: DerivacionResultado
     if (enAtc && atcUser) {
       // Atómico: si dos mensajes llegan juntos, solo uno la reabre.
@@ -1422,6 +1469,57 @@ export async function derivarExtranjeroSiParaPeru(
   } catch (err) {
     console.error(LOG, 'extranjero:', err instanceof Error ? err.message : err, { conversationId })
     return 'error_php'
+  }
+}
+
+/**
+ * Extranjero que dijo que NO está en Perú (lib/extranjero-fuera-peru.ts):
+ * va como lead ATC normal (destino ATC, sin alerta). Si ya tenía una
+ * alerta 'extranjero' (OpenAI no respondió antes), se reabre como ATC; el
+ * PHP cierra esa alerta pendiente al crear el lead. Un chat ya derivado de
+ * otra forma no se toca (una sola derivación por conversación). Nunca lanza.
+ */
+export async function derivarExtranjeroFueraDePeru(
+  conversationId: string,
+  deps: DerivacionDeps,
+): Promise<DerivacionResultado | 'no_aplica'> {
+  const { store } = deps
+  try {
+    const conv = await store.loadConversation(conversationId)
+    if (!conv) return 'no_aplica'
+    if (conv.derivado_auto_at) {
+      if (!alertaExtranjeroDe(conv.derivacion_clasificacion)) return 'no_aplica'
+      if (!(await store.reabrirAlertaExtranjeroComoAtc?.(conversationId))) return 'no_aplica'
+    } else {
+      await store.saveClasificacion(conversationId, CLASIFICACION_ATC_EXTRANJERO).catch(() => undefined)
+    }
+    // El verificador ya dijo 'fuera_de_peru': no se vuelve a llamar a OpenAI.
+    return await derivarAuto(
+      conversationId,
+      { ...deps, verificarPeru: async () => 'fuera_de_peru' as const },
+      { soloSinAsesor: true },
+    )
+  } catch (err) {
+    console.error(LOG, 'extranjero fuera de Perú:', err instanceof Error ? err.message : err, { conversationId })
+    return 'error_php'
+  }
+}
+
+/** Enganche del webhook: deriva en segundo plano al extranjero que dijo que no está en Perú. */
+export function programarDerivacionExtranjeroFueraDePeru(db: SupabaseClient, conversationId: string): void {
+  if (!envListo(derivacionEnv())) return
+  const task = () =>
+    derivarExtranjeroFueraDePeru(conversationId, {
+      store: supabaseDerivacionStore(db),
+      clasificar: clasificadorOpenAi(db),
+    }).then(
+      () => undefined,
+      (err: unknown) => console.error(LOG, err),
+    )
+  try {
+    after(task)
+  } catch {
+    void task()
   }
 }
 
