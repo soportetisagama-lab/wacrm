@@ -44,6 +44,7 @@ import {
 import { asesorReal, asignarPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
 import { routeInboundAfterOutboundTransfer } from '@/lib/line-transfer-outbound'
 import { routeAcknowledgement } from '@/lib/conversations/acknowledgement'
+import { routeExtranjeroFueraDePeru } from '@/lib/extranjero-fuera-peru'
 import { persistInboundImage } from '@/lib/ai/inbound-image'
 import { persistInboundMedia } from '@/lib/whatsapp/inbound-media'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
@@ -1974,11 +1975,28 @@ async function processMessage(
         })) > 0
       : false
 
+  // Número extranjero que respondió que NO está en Perú al aviso "solo
+  // atendemos Perú": despedida única, el bot queda en pausa en ese chat y
+  // va a ATC (lib/extranjero-fuera-peru.ts). Ya en pausa: silencio.
+  const extranjeroFueraPeru =
+    !templateButtonConsumed && !phoneMessageConsumed && message.type !== 'reaction'
+      ? await routeExtranjeroFueraDePeru({
+          accountId,
+          userId: configOwnerUserId,
+          conversationId: conversation.id,
+          contactId: contactRecord.id,
+          phone: promotedPhone ?? contactRecord.phone,
+          text: contentText ?? message.text?.body ?? '',
+          isInteractive: !!interactiveReplyId || message.type === 'button',
+        })
+      : null
+
   // A chat this line just transferred out to another Sagama line: no
   // welcome menu — thanks/stickers get a capped farewell, anything else
   // goes to the AI (see lib/line-transfer-outbound.ts). Taps, template
   // buttons and reactions keep their normal handling.
   const outboundTransferRoute =
+    !extranjeroFueraPeru &&
     !templateButtonConsumed &&
     !phoneMessageConsumed &&
     !interactiveReplyId &&
@@ -1999,6 +2017,7 @@ async function processMessage(
   // a short farewell (at most twice a day), never the welcome menu again
   // (lib/conversations/acknowledgement.ts).
   const acknowledgementRoute =
+    !extranjeroFueraPeru &&
     !outboundTransferRoute &&
     !templateButtonConsumed &&
     !phoneMessageConsumed &&
@@ -2018,7 +2037,7 @@ async function processMessage(
         })
       : null
 
-  const flowResult = templateButtonConsumed || templateButtonAutomationConsumed || phoneMessageConsumed
+  const flowResult = extranjeroFueraPeru || templateButtonConsumed || templateButtonAutomationConsumed || phoneMessageConsumed
     ? { consumed: true as const }
     : outboundTransferRoute
       ? { consumed: outboundTransferRoute === 'acknowledged' }
@@ -2101,6 +2120,7 @@ async function processMessage(
   // Solo mensajes con texto (la IA no revisa stickers ni fotos sin texto).
   if (
     !derivedFromPhone &&
+    extranjeroFueraPeru !== 'despedida' &&
     inboundText.trim() !== '' &&
     esNumeroExtranjero(telefonoDerivacion) &&
     numeroSeDerivara(telefonoDerivacion)

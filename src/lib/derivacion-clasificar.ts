@@ -203,40 +203,63 @@ export function clasificadorOpenAi(db: SupabaseClient): ClasificadorDerivacion {
 }
 
 // ============================================================
-// Número extranjero que confirma que su pedido es para Perú
-// (derivarExtranjeroSiParaPeru en lib/derivacion-auto.ts): en cada
-// mensaje de un extranjero sin asesor, o ya enviado a ATC por ser
-// extranjero, la IA (solo OpenAI) revisa si el cliente ya dijo que es
-// para Perú. Si falla o duda, responde false (no se deriva todavía).
+// Número extranjero: ¿su pedido es para Perú?
+// (derivarExtranjeroSiParaPeru en lib/derivacion-auto.ts y la despedida
+// de lib/extranjero-fuera-peru.ts): la IA (solo OpenAI) revisa si el
+// cliente ya dijo que es para Perú, si dijo que NO está en Perú, o si
+// todavía no está claro. Si duda, 'no_claro'; si OpenAI no responde
+// (sin configurar, sin token o sin saldo), 'error'.
 // ============================================================
 
-const TOOL_PERU = 'confirmar_peru'
+const TOOL_PERU = 'ubicar_cliente_peru'
+
+/**
+ * 'peru' = confirmó Perú; 'fuera_de_peru' = dijo que no está ni compra en
+ * Perú; 'no_claro' = ninguna de las dos; 'error' = OpenAI no respondió (no
+ * se pudo saber: solo entonces va como alerta para la ATC).
+ */
+export type ResultadoPeru = 'peru' | 'fuera_de_peru' | 'no_claro' | 'error'
 
 /** Verificador inyectable (los tests lo mockean). Nunca debe lanzar. */
-export type VerificadorPeru = (input: { accountId: string; conversationId: string }) => Promise<boolean>
+export type VerificadorPeru = (input: { accountId: string; conversationId: string }) => Promise<ResultadoPeru>
+
+const RESULTADOS_PERU: readonly ResultadoPeru[] = ['peru', 'fuera_de_peru', 'no_claro']
+const RESULTADOS_IA = ['peru', 'fuera_de_peru', 'no_claro'] as const
 
 const SCHEMA_PERU = {
   type: 'object',
   properties: {
-    para_peru: {
-      type: 'boolean',
-      description: 'true solo si el cliente confirmó que su pedido es para Perú.',
+    resultado: {
+      type: 'string',
+      enum: RESULTADOS_IA,
+      description:
+        '"peru" si el cliente confirmó que su pedido es para Perú; "fuera_de_peru" si dijo que no está en Perú o ' +
+        'que su pedido es para otro país; "no_claro" en cualquier otro caso.',
     },
   },
-  required: ['para_peru'],
+  required: ['resultado'],
   additionalProperties: false,
 } as const
 
 export function buildPeruPrompt(): string {
   return [
     'Eres un verificador. Recibes la conversación de WhatsApp entre un cliente con número extranjero y el bot ' +
-      'de una empresa peruana. Decide si el cliente ya confirmó que su pedido es para Perú.\n' +
-      '- true: el cliente dijo que vive, está o tiene su empresa en Perú, o que la entrega, la obra o el uso ' +
+      'de una empresa peruana, que solo envía dentro de Perú y le preguntó dónde se encuentra. Decide:\n' +
+      '- "peru": el cliente dijo que vive, está o tiene su empresa en Perú, o que la entrega, la obra o el uso ' +
       'es en Perú (o en una ciudad, provincia o distrito de Perú, por ejemplo Lima, Arequipa o Miraflores).\n' +
-      '- false: no lo dice, es ambiguo, o el pedido es para fuera de Perú.\n' +
-      'Ante la duda, responde false. Responde siempre llamando a la tool con `para_peru`.',
+      '- "fuera_de_peru": el cliente respondió que NO está en Perú (por ejemplo "No", "no estoy en Perú", ' +
+      '"estoy en Panamá", "es para Chile"), o que la entrega, la obra o el uso es en otro país.\n' +
+      '- "no_claro": no responde a eso, pregunta otra cosa o es ambiguo.\n' +
+      'Toma en cuenta la ÚLTIMA respuesta del cliente a la pregunta de si está en Perú. ' +
+      'Ante la duda, responde "no_claro". Responde siempre llamando a la tool con `resultado`.',
     UNTRUSTED_CUSTOMER_CONTENT_GUARD,
   ].join('\n\n')
+}
+
+/** Valida la salida de la IA; 'error' si no es válida. */
+export function parseResultadoPeru(raw: unknown): ResultadoPeru {
+  const r = (raw && typeof raw === 'object' ? (raw as { resultado?: unknown }).resultado : null) as ResultadoPeru
+  return RESULTADOS_PERU.includes(r) ? r : 'error'
 }
 
 /** Verificador real: OpenAI con la configuración de IA de la cuenta. Nunca lanza. */
@@ -244,9 +267,9 @@ export function verificadorPeruOpenAi(db: SupabaseClient): VerificadorPeru {
   return async ({ accountId, conversationId }) => {
     try {
       const config = await loadAiConfig(db, accountId)
-      if (!config || config.provider !== 'openai') return false
+      if (!config || config.provider !== 'openai') return 'error'
       const lineas = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
-      if (!lineas.some((l) => l.de === 'Cliente')) return false
+      if (!lineas.some((l) => l.de === 'Cliente')) return 'no_claro'
       const result = await generateOpenAiStructured({
         apiKey: config.apiKey,
         model: config.model,
@@ -265,12 +288,13 @@ export function verificadorPeruOpenAi(db: SupabaseClient): VerificadorPeru {
         model: config.model,
         usage: result.usage,
       })
-      const ok = (result.data as { para_peru?: unknown } | null)?.para_peru === true
-      if (ok) console.log(LOG, 'extranjero: confirmó que es para Perú', { conversationId })
-      return ok
+      const r = parseResultadoPeru(result.data)
+      if (r === 'peru') console.log(LOG, 'extranjero: confirmó que es para Perú', { conversationId })
+      if (r === 'fuera_de_peru') console.log(LOG, 'extranjero: dijo que no está en Perú', { conversationId })
+      return r
     } catch (err) {
       console.error(LOG, 'verificación de Perú falló:', err instanceof Error ? err.message : err, { conversationId })
-      return false
+      return 'error'
     }
   }
 }
