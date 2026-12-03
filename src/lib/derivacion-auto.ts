@@ -2,7 +2,11 @@ import { after } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { canAssignAgentToConversation } from '@/lib/conversations/assignee-guard'
+import { assignedAdvisorHasReplied } from '@/lib/conversations/human-activity'
 import { esPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
+import { loadAiConfig } from '@/lib/ai/config'
+import { transcribeInboundAudio, type InboundAudioRef } from '@/lib/ai/inbound-audio'
+import { limpiarTranscripcion } from '@/lib/ai/transcribe'
 import {
   CLASIFICACION_LEAD,
   CLASIFICACION_LEAD_PERU,
@@ -11,6 +15,7 @@ import {
   verificadorPeruOpenAi,
   type Clasificacion,
   type ClasificadorDerivacion,
+  type MotivoAtc,
   type ResultadoPeru,
   type VerificadorPeru,
 } from '@/lib/derivacion-clasificar'
@@ -455,6 +460,20 @@ export interface DerivacionStore {
    * solo si sigue sin reclamar (`derivado_auto_at` null). false si no.
    */
   marcarLeadSinReclamo?(conversationId: string): Promise<boolean>
+  /**
+   * Reclasificación (reclasificarAtcSiContenidoReal): marca la
+   * clasificación ATC con `reclasificado: true` solo si sigue siendo ese
+   * motivo y no se reclasificó antes. Atómico: true solo para quien la marca.
+   */
+  marcarReclasificacion?(conversationId: string, motivo: MotivoAtc): Promise<boolean>
+  /**
+   * Reclasificada como lead: si sigue con ese usuario ATC, la deja como
+   * lead (con `reclasificado: true`) y quita el reclamo
+   * (`derivado_auto_at = null`) para derivarla de nuevo. false si ya no aplica.
+   */
+  reabrirReclasificada?(conversationId: string, atcUser: string): Promise<boolean>
+  /** True si ese usuario ya escribió a mano en el chat. Sin implementar = nunca. */
+  usuarioRespondio?(conversationId: string, userId: string): Promise<boolean>
   /** Conversaciones en cola, la más antigua primero. */
   listQueue(limit: number): Promise<ColaItem[]>
   /**
@@ -1153,6 +1172,40 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
       }
       return (data ?? []).length > 0
     },
+    async marcarReclasificacion(conversationId, motivo) {
+      const { data, error } = await db
+        .from('conversations')
+        .update({ derivacion_clasificacion: { tipo: 'atc', motivo, reclasificado: true } })
+        .eq('id', conversationId)
+        .eq('derivacion_clasificacion->>tipo', 'atc')
+        .eq('derivacion_clasificacion->>motivo', motivo)
+        .is('derivacion_clasificacion->>reclasificado', null)
+        .select('id')
+      if (error) {
+        console.error(LOG, 'no se pudo marcar la reclasificación:', error.message, { conversationId })
+        return false
+      }
+      return (data ?? []).length > 0
+    },
+    async reabrirReclasificada(conversationId, atcUser) {
+      const { data, error } = await db
+        .from('conversations')
+        .update({ derivado_auto_at: null, derivacion_clasificacion: { ...CLASIFICACION_LEAD, reclasificado: true } })
+        .eq('id', conversationId)
+        .eq('assigned_agent_id', atcUser)
+        .not('derivado_auto_at', 'is', null)
+        .eq('derivacion_clasificacion->>reclasificado', 'true')
+        .eq('derivacion_clasificacion->>tipo', 'atc')
+        .select('id')
+      if (error) {
+        console.error(LOG, 'no se pudo reabrir la reclasificada:', error.message, { conversationId })
+        return false
+      }
+      return (data ?? []).length > 0
+    },
+    usuarioRespondio(conversationId, userId) {
+      return assignedAdvisorHasReplied(db, conversationId, userId)
+    },
     async saveClasificacion(conversationId, clasificacion) {
       const { error } = await db
         .from('conversations')
@@ -1540,6 +1593,149 @@ export function programarDerivacionAuto(
       { store: supabaseDerivacionStore(db), clasificar: clasificadorOpenAi(db), verificarPeru: verificadorPeruOpenAi(db) },
       opciones,
     ).then(
+      () => undefined,
+      (err: unknown) => console.error(LOG, err),
+    )
+  try {
+    after(task)
+  } catch {
+    void task()
+  }
+}
+
+// ============================================================
+// Reclasificación tras ATC (spam u otro tema): si el chat se derivó
+// automáticamente a ATC con motivo spam u otro_tema y, dentro de los
+// siguientes RECLASIFICAR_VENTANA_MS, el cliente manda contenido real
+// (texto, o un audio con transcripción válida), se vuelve a clasificar
+// UNA sola vez con toda la conversación. Si ahora es lead, se deriva por
+// el camino normal (derivarAuto → PHP), sin decirle nada al cliente.
+//
+// Guard idempotente sin migración: `derivacion_clasificacion` pasa a
+// `{ tipo: 'atc', motivo, reclasificado: true }` de forma atómica antes
+// de llamar a la IA (marcarReclasificacion); un segundo mensaje ya no
+// entra. Si sale lead, reabrirReclasificada lo deja como lead y quita el
+// reclamo solo si sigue con el mismo usuario ATC.
+// ============================================================
+
+/** Ventana desde la derivación a ATC en la que se reclasifica. */
+export const RECLASIFICAR_VENTANA_MS = 30 * 60_000
+
+/** Motivos ATC que se pueden reclasificar (los que suelen salir de audios vacíos o mensajes sueltos). */
+export const MOTIVOS_RECLASIFICABLES: readonly MotivoAtc[] = ['spam', 'otro_tema']
+
+/** Nota interna cuando la reclasificación la saca de ATC. */
+export const NOTA_RECLASIFICADA = 'El cliente envió un pedido real después de pasar a ATC: se reclasificó como lead'
+
+/** Motivo ATC reclasificable de la clasificación guardada, o null (otro motivo, lead o ya reclasificada). */
+export function motivoReclasificable(valor: unknown): MotivoAtc | null {
+  if (!valor || typeof valor !== 'object') return null
+  const { tipo, motivo, reclasificado } = valor as { tipo?: unknown; motivo?: unknown; reclasificado?: unknown }
+  if (tipo !== 'atc' || reclasificado === true) return null
+  return MOTIVOS_RECLASIFICABLES.includes(motivo as MotivoAtc) ? (motivo as MotivoAtc) : null
+}
+
+export type ReclasificacionResultado = DerivacionResultado | 'no_aplica' | 'sin_contenido' | 'sigue_atc'
+
+/**
+ * En cada mensaje del cliente. `contenidoReal` dice si ESTE mensaje trae
+ * contenido (se llama solo si el chat califica, así no transcribe de
+ * más). Nunca lanza.
+ */
+export async function reclasificarAtcSiContenidoReal(
+  conversationId: string,
+  deps: DerivacionDeps & { contenidoReal: () => Promise<boolean> },
+): Promise<ReclasificacionResultado> {
+  const env = deps.env ?? derivacionEnv()
+  if (!envListo(env) || !lineaDe(env)) return 'no_aplica'
+  const { store } = deps
+  const now = deps.now ?? new Date()
+  try {
+    const conv = await store.loadConversation(conversationId)
+    if (!conv || (conv.channel ?? 'whatsapp') !== 'whatsapp' || conv.status === 'closed') return 'no_aplica'
+    const motivo = motivoReclasificable(conv.derivacion_clasificacion)
+    if (!motivo || !conv.derivado_auto_at) return 'no_aplica'
+    const derivadoAt = new Date(conv.derivado_auto_at).getTime()
+    if (!Number.isFinite(derivadoAt) || now.getTime() - derivadoAt > RECLASIFICAR_VENTANA_MS) return 'no_aplica'
+    const atcUser = conv.assigned_agent_id
+    if (!atcUser) return 'no_aplica'
+    const contact = await store.loadContact(conv.contact_id)
+    if (!celularDerivacion(contact?.phone) || !debeDerivarCelular(contact?.phone, deps.numerosPrueba)) {
+      return 'no_aplica'
+    }
+    // La ATC ya lo atendió a mano: queda con ella.
+    if (await store.usuarioRespondio?.(conversationId, atcUser)) return 'no_aplica'
+    if (!deps.clasificar || !store.marcarReclasificacion || !store.reabrirReclasificada) return 'no_aplica'
+    if (!(await deps.contenidoReal())) return 'sin_contenido'
+    // Una sola vez: solo sigue quien marca `reclasificado`.
+    if (!(await store.marcarReclasificacion(conversationId, motivo))) return 'no_aplica'
+    const r = await clasificarSeguro(deps, {
+      accountId: conv.account_id,
+      conversationId,
+      numeroExtranjero: esNumeroExtranjero(contact?.phone),
+    })
+    if (!r || r.clasificacion.tipo !== 'lead') {
+      console.log(LOG, `reclasificación: sigue en ATC (${r ? r.clasificacion.motivo : 'la IA falló'})`, { conversationId })
+      return 'sigue_atc'
+    }
+    if (!(await store.reabrirReclasificada(conversationId, atcUser))) return 'no_aplica'
+    console.log(LOG, 'reclasificación: lead, se deriva de nuevo', { conversationId })
+    // Sin soloSinAsesor: el chat sigue asignado a la ATC hasta que el PHP elija asesor.
+    const d = await derivarAuto(conversationId, deps)
+    if (d === 'asignada' || d === 'en_cola' || d === 'espera_asesor' || d === 'en_espera') {
+      await store.appendNote(conversationId, NOTA_RECLASIFICADA)
+    }
+    return d
+  } catch (err) {
+    console.error(LOG, 'reclasificación:', err instanceof Error ? err.message : err, { conversationId })
+    return 'error_php'
+  }
+}
+
+/**
+ * True si el mensaje entrante trae contenido real: texto (que no sea una
+ * alucinación de Whisper) o un audio con transcripción válida. Si el audio
+ * aún no tiene transcripción, lo transcribe (solo OpenAI/Whisper, con la
+ * configuración de la cuenta). Nunca lanza.
+ */
+export async function mensajeConContenidoReal(
+  db: SupabaseClient,
+  args: { accountId: string; texto: string; audio?: InboundAudioRef },
+): Promise<boolean> {
+  try {
+    if (limpiarTranscripcion(args.texto)) return true
+    if (!args.audio) return false
+    const { data } = await db.from('messages').select('transcript').eq('id', args.audio.messageDbId).maybeSingle()
+    const guardada = (data as { transcript?: string | null } | null)?.transcript
+    if (guardada != null) return limpiarTranscripcion(guardada) !== ''
+    const config = await loadAiConfig(db, args.accountId)
+    if (!config?.transcribeAudioEnabled || !config.embeddingsApiKey) return false
+    const t = await transcribeInboundAudio(db, {
+      accountId: args.accountId,
+      audio: args.audio,
+      embeddingsApiKey: config.embeddingsApiKey,
+    })
+    return limpiarTranscripcion(t) !== ''
+  } catch (err) {
+    console.error(LOG, 'reclasificación: no se pudo revisar el mensaje:', err instanceof Error ? err.message : err)
+    return false
+  }
+}
+
+/** Enganche del webhook (en segundo plano): reclasifica el chat enviado a ATC por spam u otro tema. */
+export function programarReclasificacionAtc(
+  db: SupabaseClient,
+  conversationId: string,
+  mensaje: { accountId: string; texto: string; audio?: InboundAudioRef },
+): void {
+  if (!envListo(derivacionEnv())) return
+  const task = () =>
+    reclasificarAtcSiContenidoReal(conversationId, {
+      store: supabaseDerivacionStore(db),
+      clasificar: clasificadorOpenAi(db),
+      verificarPeru: verificadorPeruOpenAi(db),
+      contenidoReal: () => mensajeConContenidoReal(db, mensaje),
+    }).then(
       () => undefined,
       (err: unknown) => console.error(LOG, err),
     )

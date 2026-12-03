@@ -13,13 +13,17 @@ import {
   parseClasificacion,
   CLASIFICACION_LEAD,
   CLASIFICAR_TIMEOUT_MS,
+  lineasDeMensajes,
+  soloSaludoYAudiosVacios,
 } from './derivacion-clasificar'
 
 const loadAiConfigMock = vi.mocked(loadAiConfig)
 const generateMock = vi.mocked(generateOpenAiStructured)
 
 /** DB mínima: solo `messages` (orden descendente, como la consulta real). */
-function fakeDb(rows: { sender_type: string; content_text: string | null; transcript?: string | null }[]) {
+function fakeDb(
+  rows: { sender_type: string; content_type?: string; content_text: string | null; transcript?: string | null }[],
+) {
   const chain = {
     select: () => chain,
     eq: () => chain,
@@ -105,5 +109,52 @@ describe('clasificadorOpenAi', () => {
     loadAiConfigMock.mockResolvedValueOnce(null as never)
     await expect(clasificadorOpenAi(db)(INPUT)).rejects.toThrow('no tiene IA')
     expect(generateMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('audios sin contenido (silencio, ruido o alucinación de Whisper)', () => {
+  const AMARA = 'Subtítulos realizados por la comunidad de Amara.org'
+
+  it('lineasDeMensajes omite audios vacíos o alucinados y los cuenta', () => {
+    const r = lineasDeMensajes([
+      { sender_type: 'customer', content_type: 'text', content_text: 'Hola, vi su anuncio' },
+      { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: AMARA },
+      { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: '' },
+      { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: null },
+      { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: 'Quiero exhibidores' },
+    ])
+    expect(r.audiosSinContenido).toBe(3)
+    expect(r.lineas).toEqual([
+      { de: 'Cliente', texto: 'Hola, vi su anuncio' },
+      { de: 'Cliente', texto: 'Quiero exhibidores' },
+    ])
+    expect(soloSaludoYAudiosVacios(r)).toBe(false)
+  })
+
+  it('saludo del anuncio + audios alucinados → lead sin llamar a la IA', async () => {
+    loadAiConfigMock.mockResolvedValue(CONFIG as never)
+    const db = fakeDb([
+      { sender_type: 'customer', content_type: 'text', content_text: '¡Hola! Quiero más información' },
+      { sender_type: 'bot', content_type: 'text', content_text: 'Hola, ¿en qué te ayudo?' },
+      { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: AMARA },
+      { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: AMARA },
+    ])
+    expect(await clasificadorOpenAi(db)(INPUT)).toEqual(CLASIFICACION_LEAD)
+    expect(generateMock).not.toHaveBeenCalled()
+  })
+
+  it('con contenido real además del saludo, la IA decide sin ver la alucinación', async () => {
+    loadAiConfigMock.mockResolvedValue(CONFIG as never)
+    generateMock.mockResolvedValue({ data: { tipo: 'lead', motivo: '' }, usage: null })
+    const db = fakeDb([
+      { sender_type: 'customer', content_type: 'text', content_text: 'Hola' },
+      { sender_type: 'customer', content_type: 'audio', content_text: null, transcript: AMARA },
+      { sender_type: 'customer', content_type: 'text', content_text: 'Necesito una mesa de acero' },
+    ])
+    await clasificadorOpenAi(db)(INPUT)
+    const content = generateMock.mock.calls[0][0].messages[0].content as string
+    expect(content).not.toContain('Amara')
+    expect(content).toContain('Cliente: Necesito una mesa de acero')
+    expect(generateMock.mock.calls[0][0].systemPrompt).toContain('nunca cuentan como spam')
   })
 })
