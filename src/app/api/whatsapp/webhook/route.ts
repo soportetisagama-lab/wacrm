@@ -40,6 +40,7 @@ import {
   numeroSeDerivara,
   programarDerivacionAuto,
   programarDerivacionExtranjero,
+  programarReclasificacionAtc,
 } from '@/lib/derivacion-auto'
 import { asesorReal, asignarPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
 import { routeInboundAfterOutboundTransfer } from '@/lib/line-transfer-outbound'
@@ -2202,6 +2203,23 @@ async function processMessage(
       // level distinction for when both already share content_type=
       // 'image' in storage).
       isImageMessage: message.type === 'image',
+    })
+  }
+
+  // Chat enviado a ATC por spam u otro tema (p. ej. audios en silencio que
+  // Whisper "transcribió" como subtítulos): si dentro de 30 min el cliente
+  // manda contenido real, se reclasifica una sola vez y, si es lead, se
+  // deriva a un asesor. Va después de la IA para reutilizar la
+  // transcripción que ya hizo.
+  if (
+    !derivedFromPhone &&
+    (inboundText.trim() !== '' || inboundAudioRef) &&
+    numeroSeDerivara(promotedPhone ?? contactRecord.phone)
+  ) {
+    programarReclasificacionAtc(supabaseAdmin(), conversation.id, {
+      accountId,
+      texto: inboundText,
+      audio: inboundAudioRef,
     })
   }
 
