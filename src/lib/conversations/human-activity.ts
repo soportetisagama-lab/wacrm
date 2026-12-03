@@ -149,3 +149,33 @@ export async function assignedAdvisorHasReplied(
     return true
   }
 }
+
+/**
+ * True when ANY human teammate already wrote in this conversation by hand
+ * (not only the assigned one): a `sender_type: 'agent'` row with a
+ * `sender_id` (or, for rows older than SENDER_ID_RELIABLE_SINCE, with no
+ * sender_id), excluding the automatic texts of isAutomaticAgentText.
+ * Fails toward true on a read error.
+ */
+export async function anyHumanHasReplied(db: SupabaseClient, conversationId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db
+      .from('messages')
+      .select('content_text')
+      .eq('conversation_id', conversationId)
+      .eq('sender_type', 'agent')
+      .or(`sender_id.not.is.null,created_at.lt.${SENDER_ID_RELIABLE_SINCE}`)
+      .order('created_at', { ascending: false })
+      .limit(20)
+    if (error) {
+      console.error('[human-activity] any human reply lookup failed:', error.message)
+      return true
+    }
+    return ((data ?? []) as { content_text: string | null }[]).some(
+      (m) => !isAutomaticAgentText(m.content_text),
+    )
+  } catch (err) {
+    console.error('[human-activity] any human reply lookup threw:', err)
+    return true
+  }
+}
