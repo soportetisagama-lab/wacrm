@@ -2,7 +2,7 @@ import { after } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { canAssignAgentToConversation } from '@/lib/conversations/assignee-guard'
-import { assignedAdvisorHasReplied } from '@/lib/conversations/human-activity'
+import { anyHumanHasReplied, assignedAdvisorHasReplied } from '@/lib/conversations/human-activity'
 import { esPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
 import { loadAiConfig } from '@/lib/ai/config'
 import { transcribeInboundAudio, type InboundAudioRef } from '@/lib/ai/inbound-audio'
@@ -120,12 +120,16 @@ export function notaAlertaAtc(nombre: string, fecha: string): string {
  * es para Perú porque OpenAI no respondió (sin token o sin saldo). Si
  * OpenAI responde y no lo confirma, va como lead ATC normal. (El PHP también acepta 'ia_fallo', que XLR9 ya no usa: con la IA
  * caída, el número peruano va como lead.)
+ * 'reclasificado' = chat enviado a ATC por spam u otro tema en el que el
+ * cliente luego mandó un pedido real (reclasificarAtcSiContenidoReal): el
+ * chat sigue con la ATC y ella decide a qué asesor derivarlo.
  */
-export type MotivoAlerta = 'extranjero'
+export type MotivoAlerta = 'extranjero' | 'reclasificado'
 
 /** Motivo legible (va en `motivo_atc` y en la nota). */
 export const MOTIVO_ALERTA_TEXTO: Readonly<Record<MotivoAlerta, string>> = {
   extranjero: 'Número extranjero: la IA no pudo verificar si es para Perú',
+  reclasificado: 'Pasó a ATC por spam u otro tema y luego envió un pedido real',
 }
 
 /** Nota cuando XLR9 dejó una alerta para la ATC (extranjero, OpenAI sin responder). */
@@ -184,6 +188,8 @@ export function conservarNotasDerivacion(anterior: string | null | undefined, nu
         l.startsWith(NOTA_ESPERA_ASESOR) ||
         l.startsWith(NOTA_ALERTA_ATC) ||
         l === NOTA_EXTRANJERO_FUERA_PERU ||
+        l === NOTA_RECLASIFICADA ||
+        l === NOTA_RECLASIFICADA_SIN_ALERTA ||
         l.startsWith(NOTA_PLANTILLA_PREFIJO) ||
         l === NOTA_EN_COLA ||
         l === NOTA_EN_TURNO ||
@@ -487,13 +493,15 @@ export interface DerivacionStore {
    */
   marcarReclasificacion?(conversationId: string, motivo: MotivoAtc): Promise<boolean>
   /**
-   * Reclasificada como lead: si sigue con ese usuario ATC, la deja como
-   * lead (con `reclasificado: true`) y quita el reclamo
-   * (`derivado_auto_at = null`) para derivarla de nuevo. false si ya no aplica.
+   * Reclasificada como lead y avisada a la ATC (alerta 'reclasificado'):
+   * marca `{ tipo: 'atc', motivo, reclasificado: true, alerta: 'reclasificado' }`.
+   * El chat sigue con la ATC y reclamado.
    */
-  reabrirReclasificada?(conversationId: string, atcUser: string): Promise<boolean>
+  marcarAlertaReclasificada?(conversationId: string, motivo: MotivoAtc): Promise<void>
   /** True si ese usuario ya escribió a mano en el chat. Sin implementar = nunca. */
   usuarioRespondio?(conversationId: string, userId: string): Promise<boolean>
+  /** True si cualquier agente humano ya escribió a mano en el chat. Sin implementar = nunca. */
+  humanoRespondio?(conversationId: string): Promise<boolean>
   /** Conversaciones en cola, la más antigua primero. */
   listQueue(limit: number): Promise<ColaItem[]>
   /**
@@ -684,6 +692,50 @@ async function reintentarTrasErrorPhp(
   return 'reintento_php'
 }
 
+/** JSON que se envía a derivar_auto.php. */
+export interface PeticionPhp {
+  linea: string
+  celular: string
+  nombre: string
+  codigo_anuncio: string
+  conversation_id: string
+  destino: 'ATC' | 'ASESOR'
+  motivo_atc: string
+  alerta?: MotivoAlerta
+  historico: boolean
+  origen_google: '' | 'Seo' | 'Anuncio'
+  espera_desde: string
+}
+
+/**
+ * Llama a derivar_auto.php. Lanza si la llamada falla (red o timeout).
+ * 503 = PHP ocupado (cupo lleno) y 429 = el hosting limita las peticiones
+ * (página HTML): ambos se devuelven como `{ ok: false, motivo: 'ocupado' }`.
+ */
+async function llamarPhpDerivar(
+  url: string,
+  secret: string,
+  fetchFn: typeof fetch,
+  peticion: PeticionPhp,
+): Promise<{ status: number; ok: boolean; body: RespuestaPhp }> {
+  const res = await fetchFn(url, {
+    method: 'POST',
+    // Mod_Security del hosting rechaza (406) un POST sin Content-Type
+    // JSON o sin User-Agent propio.
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': USER_AGENT,
+      'X-Derivar-Secret': secret,
+    },
+    body: JSON.stringify(peticion),
+    signal: AbortSignal.timeout(DERIVAR_TIMEOUT_MS),
+    cache: 'no-store',
+  })
+  let body = ((await res.json().catch(() => null)) ?? {}) as RespuestaPhp
+  if (res.status === 503 || res.status === 429) body = { ...body, ok: false, motivo: 'ocupado' }
+  return { status: res.status, ok: res.ok, body }
+}
+
 /** Se conserva para los tests: ya no hay contador de reintentos. */
 export function reiniciarReintentosPhp(): void {}
 
@@ -803,40 +855,25 @@ export async function derivarAuto(
         : ''
     let body: RespuestaPhp
     try {
-      const res = await fetchFn(env.url, {
-        method: 'POST',
-        // Mod_Security del hosting rechaza (406) un POST sin Content-Type
-        // JSON o sin User-Agent propio.
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': USER_AGENT,
-          'X-Derivar-Secret': env.secret,
-        },
-        body: JSON.stringify({
-          linea,
-          celular,
-          nombre: contact?.name?.trim() ?? '',
-          codigo_anuncio: codigoAnuncio,
-          conversation_id: conversationId,
-          destino: alerta || clasificacion?.tipo === 'atc' ? 'ATC' : 'ASESOR',
-          motivo_atc: motivoAtc,
-          // Pide al PHP una alerta para la ATC (alertas_derivacion.php) en
-          // vez de crear el lead. Un PHP que no lo conoce lo envía al
-          // usuario ATC (destino ATC): nunca a un asesor.
-          ...(alerta ? { alerta } : {}),
-          historico: conv.derivacion_historica === true,
-          origen_google: origenGoogle(primerMensaje),
-          // Turno compartido con las hojas de leads (derivar_auto.php): desde
-          // cuándo espera este chat (su hora de entrada a la cola, o ahora).
-          espera_desde: (opciones.desdeCola?.at ?? now).toISOString(),
-        }),
-        signal: AbortSignal.timeout(DERIVAR_TIMEOUT_MS),
-        cache: 'no-store',
+      const res = await llamarPhpDerivar(env.url, env.secret, fetchFn, {
+        linea,
+        celular,
+        nombre: contact?.name?.trim() ?? '',
+        codigo_anuncio: codigoAnuncio,
+        conversation_id: conversationId,
+        destino: alerta || clasificacion?.tipo === 'atc' ? 'ATC' : 'ASESOR',
+        motivo_atc: motivoAtc,
+        // Pide al PHP una alerta para la ATC (alertas_derivacion.php) en
+        // vez de crear el lead. Un PHP que no lo conoce lo envía al
+        // usuario ATC (destino ATC): nunca a un asesor.
+        ...(alerta ? { alerta } : {}),
+        historico: conv.derivacion_historica === true,
+        origen_google: origenGoogle(primerMensaje),
+        // Turno compartido con las hojas de leads (derivar_auto.php): desde
+        // cuándo espera este chat (su hora de entrada a la cola, o ahora).
+        espera_desde: (opciones.desdeCola?.at ?? now).toISOString(),
       })
-      body = ((await res.json().catch(() => null)) ?? {}) as RespuestaPhp
-      // 503 = PHP ocupado (cupo lleno) y 429 = el hosting limita las
-      // peticiones (página HTML): ambos esperan en la cola, con o sin JSON.
-      if (res.status === 503 || res.status === 429) body = { ...body, ok: false, motivo: 'ocupado' }
+      body = res.body
       if (!res.ok && body.ok !== false) {
         console.error(LOG, `PHP respondió HTTP ${res.status}`, { conversationId })
         return await reintentarTrasErrorPhp(store, conversationId, conv.assigned_agent_id ?? null, now)
@@ -1207,24 +1244,19 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
       }
       return (data ?? []).length > 0
     },
-    async reabrirReclasificada(conversationId, atcUser) {
-      const { data, error } = await db
+    async marcarAlertaReclasificada(conversationId, motivo) {
+      const { error } = await db
         .from('conversations')
-        .update({ derivado_auto_at: null, derivacion_clasificacion: { ...CLASIFICACION_LEAD, reclasificado: true } })
+        .update({ derivacion_clasificacion: { tipo: 'atc', motivo, reclasificado: true, alerta: 'reclasificado' } })
         .eq('id', conversationId)
-        .eq('assigned_agent_id', atcUser)
-        .not('derivado_auto_at', 'is', null)
-        .eq('derivacion_clasificacion->>reclasificado', 'true')
         .eq('derivacion_clasificacion->>tipo', 'atc')
-        .select('id')
-      if (error) {
-        console.error(LOG, 'no se pudo reabrir la reclasificada:', error.message, { conversationId })
-        return false
-      }
-      return (data ?? []).length > 0
+      if (error) console.error(LOG, 'no se pudo marcar la alerta de reclasificación:', error.message, { conversationId })
     },
     usuarioRespondio(conversationId, userId) {
       return assignedAdvisorHasReplied(db, conversationId, userId)
+    },
+    humanoRespondio(conversationId) {
+      return anyHumanHasReplied(db, conversationId)
     },
     async saveClasificacion(conversationId, clasificacion) {
       const { error } = await db
@@ -1628,14 +1660,15 @@ export function programarDerivacionAuto(
 // automáticamente a ATC con motivo spam u otro_tema y, dentro de los
 // siguientes RECLASIFICAR_VENTANA_MS, el cliente manda contenido real
 // (texto, o un audio con transcripción válida), se vuelve a clasificar
-// UNA sola vez con toda la conversación. Si ahora es lead, se deriva por
-// el camino normal (derivarAuto → PHP), sin decirle nada al cliente.
+// UNA sola vez con toda la conversación. Si ahora es lead, NO se deriva ni
+// se le quita a la ATC: se le avisa como alerta 'reclasificado' en
+// "Alertas derivación" de XLR8 (derivar_auto.php, igual que 'extranjero')
+// y la ATC decide a qué asesor derivarlo. Sin mensajes al cliente.
 //
 // Guard idempotente sin migración: `derivacion_clasificacion` pasa a
 // `{ tipo: 'atc', motivo, reclasificado: true }` de forma atómica antes
 // de llamar a la IA (marcarReclasificacion); un segundo mensaje ya no
-// entra. Si sale lead, reabrirReclasificada lo deja como lead y quita el
-// reclamo solo si sigue con el mismo usuario ATC.
+// entra. Con la alerta enviada se agrega `alerta: 'reclasificado'`.
 // ============================================================
 
 /** Ventana desde la derivación a ATC en la que se reclasifica. */
@@ -1644,8 +1677,12 @@ export const RECLASIFICAR_VENTANA_MS = 30 * 60_000
 /** Motivos ATC que se pueden reclasificar (los que suelen salir de audios vacíos o mensajes sueltos). */
 export const MOTIVOS_RECLASIFICABLES: readonly MotivoAtc[] = ['spam', 'otro_tema']
 
-/** Nota interna cuando la reclasificación la saca de ATC. */
-export const NOTA_RECLASIFICADA = 'El cliente envió un pedido real después de pasar a ATC: se reclasificó como lead'
+/** Nota interna cuando la reclasificación sale lead y se avisó a la ATC. */
+export const NOTA_RECLASIFICADA = 'El cliente envió un pedido real: se avisó a ATC en Alertas derivación'
+
+/** Nota interna si la reclasificación sale lead pero el PHP no dejó la alerta. */
+export const NOTA_RECLASIFICADA_SIN_ALERTA =
+  'El cliente envió un pedido real, pero no se pudo avisar a ATC en Alertas derivación: revísalo y derívalo a mano'
 
 /** Motivo ATC reclasificable de la clasificación guardada, o null (otro motivo, lead o ya reclasificada). */
 export function motivoReclasificable(valor: unknown): MotivoAtc | null {
@@ -1657,19 +1694,28 @@ export function motivoReclasificable(valor: unknown): MotivoAtc | null {
 
 export type ReclasificacionResultado = DerivacionResultado | 'no_aplica' | 'sin_contenido' | 'sigue_atc'
 
+/** La ATC (o cualquier agente humano) ya escribió a mano: el chat queda con ella. */
+async function atcYaRespondio(store: DerivacionStore, conversationId: string, atcUser: string): Promise<boolean> {
+  if (await store.humanoRespondio?.(conversationId)) return true
+  return (await store.usuarioRespondio?.(conversationId, atcUser)) === true
+}
+
 /**
  * En cada mensaje del cliente. `contenidoReal` dice si ESTE mensaje trae
  * contenido (se llama solo si el chat califica, así no transcribe de
- * más). Nunca lanza.
+ * más). Nunca lanza ni reintenta: si el PHP falla queda una nota para la ATC.
  */
 export async function reclasificarAtcSiContenidoReal(
   conversationId: string,
   deps: DerivacionDeps & { contenidoReal: () => Promise<boolean> },
 ): Promise<ReclasificacionResultado> {
   const env = deps.env ?? derivacionEnv()
-  if (!envListo(env) || !lineaDe(env)) return 'no_aplica'
+  if (!envListo(env)) return 'no_aplica'
+  const linea = lineaDe(env)
+  if (!linea) return 'no_aplica'
   const { store } = deps
   const now = deps.now ?? new Date()
+  const fetchFn = deps.fetchFn ?? fetch
   try {
     const conv = await store.loadConversation(conversationId)
     if (!conv || (conv.channel ?? 'whatsapp') !== 'whatsapp' || conv.status === 'closed') return 'no_aplica'
@@ -1680,12 +1726,11 @@ export async function reclasificarAtcSiContenidoReal(
     const atcUser = conv.assigned_agent_id
     if (!atcUser) return 'no_aplica'
     const contact = await store.loadContact(conv.contact_id)
-    if (!celularDerivacion(contact?.phone) || !debeDerivarCelular(contact?.phone, deps.numerosPrueba)) {
-      return 'no_aplica'
-    }
+    const celular = celularDerivacion(contact?.phone)
+    if (!celular || !debeDerivarCelular(contact?.phone, deps.numerosPrueba)) return 'no_aplica'
     // La ATC ya lo atendió a mano: queda con ella.
-    if (await store.usuarioRespondio?.(conversationId, atcUser)) return 'no_aplica'
-    if (!deps.clasificar || !store.marcarReclasificacion || !store.reabrirReclasificada) return 'no_aplica'
+    if (await atcYaRespondio(store, conversationId, atcUser)) return 'no_aplica'
+    if (!deps.clasificar || !store.marcarReclasificacion) return 'no_aplica'
     if (!(await deps.contenidoReal())) return 'sin_contenido'
     // Una sola vez: solo sigue quien marca `reclasificado`.
     if (!(await store.marcarReclasificacion(conversationId, motivo))) return 'no_aplica'
@@ -1698,14 +1743,48 @@ export async function reclasificarAtcSiContenidoReal(
       console.log(LOG, `reclasificación: sigue en ATC (${r ? r.clasificacion.motivo : 'la IA falló'})`, { conversationId })
       return 'sigue_atc'
     }
-    if (!(await store.reabrirReclasificada(conversationId, atcUser))) return 'no_aplica'
-    console.log(LOG, 'reclasificación: lead, se deriva de nuevo', { conversationId })
-    // Sin soloSinAsesor: el chat sigue asignado a la ATC hasta que el PHP elija asesor.
-    const d = await derivarAuto(conversationId, deps)
-    if (d === 'asignada' || d === 'en_cola' || d === 'espera_asesor' || d === 'en_espera') {
-      await store.appendNote(conversationId, NOTA_RECLASIFICADA)
+    // La IA tarda: se vuelve a mirar justo antes de avisar.
+    if (await atcYaRespondio(store, conversationId, atcUser)) {
+      console.log(LOG, 'reclasificación: lead, pero la ATC ya respondió; no se avisa', { conversationId })
+      return 'no_aplica'
     }
-    return d
+    const codigoAnuncio = await store.loadAdId(conversationId).catch(() => '')
+    const primerMensaje = (await store.loadPrimerMensaje?.(conversationId).catch(() => '')) ?? ''
+    let body: RespuestaPhp
+    try {
+      const res = await llamarPhpDerivar(env.url, env.secret, fetchFn, {
+        linea,
+        celular,
+        nombre: contact?.name?.trim() ?? '',
+        codigo_anuncio: codigoAnuncio,
+        conversation_id: conversationId,
+        destino: 'ATC',
+        motivo_atc: MOTIVO_ALERTA_TEXTO.reclasificado,
+        alerta: 'reclasificado',
+        historico: conv.derivacion_historica === true,
+        origen_google: origenGoogle(primerMensaje),
+        espera_desde: now.toISOString(),
+      })
+      body = res.body
+    } catch (err) {
+      console.error(LOG, 'reclasificación: falló la llamada al PHP:', err instanceof Error ? err.message : err, {
+        conversationId,
+      })
+      await store.appendNote(conversationId, NOTA_RECLASIFICADA_SIN_ALERTA)
+      return 'error_php'
+    }
+    // Respuesta esperada: el PHP no crea lead y deja la alerta.
+    if (body.ok !== true && body.motivo === 'alerta_atc') {
+      await store.marcarAlertaReclasificada?.(conversationId, motivo).catch(() => undefined)
+      await store.appendNote(conversationId, NOTA_RECLASIFICADA)
+      console.log(LOG, 'reclasificación: lead, alerta enviada a ATC', { conversationId })
+      return 'alerta_atc'
+    }
+    console.error(LOG, 'reclasificación: el PHP no dejó la alerta:', typeof body.motivo === 'string' ? body.motivo : body.ok, {
+      conversationId,
+    })
+    await store.appendNote(conversationId, NOTA_RECLASIFICADA_SIN_ALERTA)
+    return 'rechazada'
   } catch (err) {
     console.error(LOG, 'reclasificación:', err instanceof Error ? err.message : err, { conversationId })
     return 'error_php'
