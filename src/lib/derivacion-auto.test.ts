@@ -27,6 +27,10 @@ import {
   alertaExtranjeroDe,
   notaAlertaXlr9,
   NOTA_EXTRANJERO_PERU,
+  reclasificarAtcSiContenidoReal,
+  motivoReclasificable,
+  NOTA_RECLASIFICADA,
+  RECLASIFICAR_VENTANA_MS,
   type DerivacionStore,
 } from './derivacion-auto'
 import type { Clasificacion, ClasificadorDerivacion, ResultadoPeru } from './derivacion-clasificar'
@@ -1413,5 +1417,113 @@ describe('extranjero que confirma que es para Perú', () => {
     expect(marcarAtcExtranjero).toHaveBeenCalledWith('conv-1', 'user-42')
     expect(atcExtranjeroDe({ tipo: 'atc', motivo: 'extranjero', atc_user: 'user-42' })).toBe('user-42')
     expect(atcExtranjeroDe({ tipo: 'atc', motivo: 'extranjero' })).toBeNull()
+  })
+})
+
+describe('reclasificación tras ATC por spam u otro tema', () => {
+  const ATC = 'user-atc'
+  const DERIVADO = new Date(DENTRO.getTime() - 60_000)
+
+  function convAtc(motivo = 'spam', extra: Record<string, unknown> = {}) {
+    return {
+      account_id: 'acc-1',
+      channel: 'whatsapp',
+      contact_id: 'ct-1',
+      assigned_agent_id: ATC as string | null,
+      status: 'open',
+      derivado_auto_at: DERIVADO.toISOString() as string | null,
+      derivacion_clasificacion: { tipo: 'atc', motivo, ...extra } as unknown,
+    }
+  }
+
+  /** Store con la conversación mutable y los guards atómicos como el real. */
+  function storeReclasificable(conv = convAtc()) {
+    const store = makeStore({
+      loadConversation: vi.fn(async () => ({ ...conv })),
+      claim: vi.fn(async () => {
+        if (conv.derivado_auto_at) return false
+        conv.derivado_auto_at = DENTRO.toISOString()
+        return true
+      }),
+      marcarReclasificacion: vi.fn(async (_id: string, motivo: string) => {
+        const c = conv.derivacion_clasificacion as { tipo?: string; motivo?: string; reclasificado?: boolean }
+        if (c.tipo !== 'atc' || c.motivo !== motivo || c.reclasificado) return false
+        conv.derivacion_clasificacion = { tipo: 'atc', motivo, reclasificado: true }
+        return true
+      }),
+      reabrirReclasificada: vi.fn(async (_id: string, atcUser: string) => {
+        if (conv.assigned_agent_id !== atcUser || !conv.derivado_auto_at) return false
+        conv.derivado_auto_at = null
+        conv.derivacion_clasificacion = { tipo: 'lead', motivo: '', reclasificado: true }
+        return true
+      }),
+      usuarioRespondio: vi.fn(async () => false),
+    })
+    return { store, conv }
+  }
+
+  const lead: ClasificadorDerivacion = async () => ({ tipo: 'lead', motivo: '' })
+  const conContenido = async () => true
+
+  it('motivoReclasificable: solo spam u otro_tema sin reclasificar', () => {
+    expect(motivoReclasificable({ tipo: 'atc', motivo: 'spam' })).toBe('spam')
+    expect(motivoReclasificable({ tipo: 'atc', motivo: 'otro_tema' })).toBe('otro_tema')
+    expect(motivoReclasificable({ tipo: 'atc', motivo: 'spam', reclasificado: true })).toBeNull()
+    expect(motivoReclasificable({ tipo: 'atc', motivo: 'trabajo' })).toBeNull()
+    expect(motivoReclasificable({ tipo: 'lead', motivo: '' })).toBeNull()
+  })
+
+  it('contenido real dentro de 30 min y ahora es lead: se deriva a un asesor por el PHP', async () => {
+    const { store } = storeReclasificable()
+    const fetchFn = okFetch({ ok: true, asesor_id: '42', asesor_nombre: 'Luis Pérez' })
+    const r = await reclasificarAtcSiContenidoReal('conv-1', {
+      store,
+      env: ENV,
+      fetchFn,
+      now: DENTRO,
+      clasificar: lead,
+      contenidoReal: conContenido,
+    })
+    expect(r).toBe('asignada')
+    const body = JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
+    expect(body.destino).toBe('ASESOR')
+    expect(store.assign).toHaveBeenCalledWith('conv-1', 'user-42')
+    expect(store.notas.get('conv-1')).toContain(NOTA_RECLASIFICADA)
+  })
+
+  it('una sola vez: un segundo mensaje ya no reclasifica', async () => {
+    const { store } = storeReclasificable()
+    const clasificar = vi.fn(async (): Promise<Clasificacion> => ({ tipo: 'atc', motivo: 'spam' }))
+    const deps = { store, env: ENV, fetchFn: okFetch({}), now: DENTRO, clasificar, contenidoReal: conContenido }
+    expect(await reclasificarAtcSiContenidoReal('conv-1', deps)).toBe('sigue_atc')
+    expect(await reclasificarAtcSiContenidoReal('conv-1', deps)).toBe('no_aplica')
+    expect(clasificar).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin contenido real (audio vacío o alucinado) no gasta la reclasificación', async () => {
+    const { store } = storeReclasificable()
+    const clasificar = vi.fn(lead)
+    const deps = { store, env: ENV, now: DENTRO, clasificar, contenidoReal: async () => false }
+    expect(await reclasificarAtcSiContenidoReal('conv-1', deps)).toBe('sin_contenido')
+    expect(store.marcarReclasificacion).not.toHaveBeenCalled()
+    expect(clasificar).not.toHaveBeenCalled()
+  })
+
+  it('no aplica pasados 30 min, con otro motivo o si la ATC ya respondió', async () => {
+    const tarde = new Date(DERIVADO.getTime() + RECLASIFICAR_VENTANA_MS + 1_000)
+    const base = { env: ENV, clasificar: lead, contenidoReal: conContenido }
+    expect(
+      await reclasificarAtcSiContenidoReal('conv-1', { ...base, store: storeReclasificable().store, now: tarde }),
+    ).toBe('no_aplica')
+    expect(
+      await reclasificarAtcSiContenidoReal('conv-1', {
+        ...base,
+        store: storeReclasificable(convAtc('trabajo')).store,
+        now: DENTRO,
+      }),
+    ).toBe('no_aplica')
+    const { store } = storeReclasificable()
+    vi.mocked(store.usuarioRespondio!).mockResolvedValue(true)
+    expect(await reclasificarAtcSiContenidoReal('conv-1', { ...base, store, now: DENTRO })).toBe('no_aplica')
   })
 })
