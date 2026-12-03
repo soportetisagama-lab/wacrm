@@ -28,6 +28,8 @@ import {
   reclasificarAtcSiContenidoReal,
   motivoReclasificable,
   NOTA_RECLASIFICADA,
+  NOTA_RECLASIFICADA_SIN_ALERTA,
+  MOTIVO_ALERTA_TEXTO,
   RECLASIFICAR_VENTANA_MS,
   type DerivacionStore,
 } from './derivacion-auto'
@@ -1411,13 +1413,11 @@ describe('reclasificación tras ATC por spam u otro tema', () => {
         conv.derivacion_clasificacion = { tipo: 'atc', motivo, reclasificado: true }
         return true
       }),
-      reabrirReclasificada: vi.fn(async (_id: string, atcUser: string) => {
-        if (conv.assigned_agent_id !== atcUser || !conv.derivado_auto_at) return false
-        conv.derivado_auto_at = null
-        conv.derivacion_clasificacion = { tipo: 'lead', motivo: '', reclasificado: true }
-        return true
+      marcarAlertaReclasificada: vi.fn(async (_id: string, motivo: string) => {
+        conv.derivacion_clasificacion = { tipo: 'atc', motivo, reclasificado: true, alerta: 'reclasificado' }
       }),
       usuarioRespondio: vi.fn(async () => false),
+      humanoRespondio: vi.fn(async () => false),
     })
     return { store, conv }
   }
@@ -1433,9 +1433,9 @@ describe('reclasificación tras ATC por spam u otro tema', () => {
     expect(motivoReclasificable({ tipo: 'lead', motivo: '' })).toBeNull()
   })
 
-  it('contenido real dentro de 30 min y ahora es lead: se deriva a un asesor por el PHP', async () => {
-    const { store } = storeReclasificable()
-    const fetchFn = okFetch({ ok: true, asesor_id: '42', asesor_nombre: 'Luis Pérez' })
+  it('contenido real dentro de 30 min y ahora es lead: alerta a ATC, sin lead nuevo ni quitar el chat', async () => {
+    const { store, conv } = storeReclasificable()
+    const fetchFn = okFetch({ ok: false, motivo: 'alerta_atc' })
     const r = await reclasificarAtcSiContenidoReal('conv-1', {
       store,
       env: ENV,
@@ -1444,11 +1444,78 @@ describe('reclasificación tras ATC por spam u otro tema', () => {
       clasificar: lead,
       contenidoReal: conContenido,
     })
-    expect(r).toBe('asignada')
+    expect(r).toBe('alerta_atc')
+    expect(fetchFn).toHaveBeenCalledTimes(1)
     const body = JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
-    expect(body.destino).toBe('ASESOR')
-    expect(store.assign).toHaveBeenCalledWith('conv-1', 'user-42')
-    expect(store.notas.get('conv-1')).toContain(NOTA_RECLASIFICADA)
+    expect(body).toEqual({
+      linea: 'LINEA_TEST',
+      celular: '926843129',
+      nombre: 'Ana',
+      codigo_anuncio: '120210000000001',
+      conversation_id: 'conv-1',
+      destino: 'ATC',
+      motivo_atc: MOTIVO_ALERTA_TEXTO.reclasificado,
+      alerta: 'reclasificado',
+      historico: false,
+      origen_google: '',
+      espera_desde: DENTRO.toISOString(),
+    })
+    // Sigue con la ATC y reclamada: no se reasigna, no vuelve a la cola.
+    expect(store.assign).not.toHaveBeenCalled()
+    expect(store.requeue).not.toHaveBeenCalled()
+    expect(store.claim).not.toHaveBeenCalled()
+    expect(conv.assigned_agent_id).toBe(ATC)
+    expect(conv.derivado_auto_at).toBe(DERIVADO.toISOString())
+    expect(conv.derivacion_clasificacion).toEqual({
+      tipo: 'atc',
+      motivo: 'spam',
+      reclasificado: true,
+      alerta: 'reclasificado',
+    })
+    expect(store.notas.get('conv-1')).toEqual([NOTA_RECLASIFICADA])
+  })
+
+  it('si el PHP falla o no deja la alerta: nota para la ATC, sin reintentos', async () => {
+    for (const fetchFn of [
+      okFetch({ error: 'x' }, 500),
+      vi.fn(async () => {
+        throw new Error('timeout')
+      }),
+    ]) {
+      const { store, conv } = storeReclasificable()
+      const r = await reclasificarAtcSiContenidoReal('conv-1', {
+        store,
+        env: ENV,
+        fetchFn: fetchFn as unknown as typeof fetch,
+        now: DENTRO,
+        clasificar: lead,
+        contenidoReal: conContenido,
+      })
+      expect(['rechazada', 'error_php']).toContain(r)
+      expect(fetchFn).toHaveBeenCalledTimes(1)
+      expect(store.requeue).not.toHaveBeenCalled()
+      expect(store.assign).not.toHaveBeenCalled()
+      expect(store.marcarAlertaReclasificada).not.toHaveBeenCalled()
+      expect(conv.assigned_agent_id).toBe(ATC)
+      expect(store.notas.get('conv-1')).toEqual([NOTA_RECLASIFICADA_SIN_ALERTA])
+    }
+  })
+
+  it('la ATC responde mientras la IA reclasifica: no se envía la alerta', async () => {
+    const { store } = storeReclasificable()
+    const fetchFn = okFetch({ ok: false, motivo: 'alerta_atc' })
+    vi.mocked(store.humanoRespondio!).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const r = await reclasificarAtcSiContenidoReal('conv-1', {
+      store,
+      env: ENV,
+      fetchFn,
+      now: DENTRO,
+      clasificar: lead,
+      contenidoReal: conContenido,
+    })
+    expect(r).toBe('no_aplica')
+    expect(fetchFn).not.toHaveBeenCalled()
+    expect(store.humanoRespondio).toHaveBeenCalledTimes(2)
   })
 
   it('una sola vez: un segundo mensaje ya no reclasifica', async () => {
@@ -1485,5 +1552,10 @@ describe('reclasificación tras ATC por spam u otro tema', () => {
     const { store } = storeReclasificable()
     vi.mocked(store.usuarioRespondio!).mockResolvedValue(true)
     expect(await reclasificarAtcSiContenidoReal('conv-1', { ...base, store, now: DENTRO })).toBe('no_aplica')
+    // Cualquier agente humano cuenta, no solo el usuario ATC asignado.
+    const otro = storeReclasificable().store
+    vi.mocked(otro.humanoRespondio!).mockResolvedValue(true)
+    expect(await reclasificarAtcSiContenidoReal('conv-1', { ...base, store: otro, now: DENTRO })).toBe('no_aplica')
+    expect(otro.marcarReclasificacion).not.toHaveBeenCalled()
   })
 })
