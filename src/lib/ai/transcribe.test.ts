@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { transcribeAudio } from './transcribe'
+import { transcribeAudio, esAlucinacionWhisper, limpiarTranscripcion } from './transcribe'
 import { AiError } from './types'
 
 function okResponse(json: unknown): Response {
@@ -181,5 +181,53 @@ describe('transcribeAudio — errors', () => {
       code: 'timeout',
       status: 504,
     })
+  })
+})
+
+describe('esAlucinacionWhisper', () => {
+  it.each([
+    'Subtítulos realizados por la comunidad de Amara.org',
+    'subtitulos realizados por la comunidad de amara.org',
+    'Subtítulos por la comunidad de Amara.org',
+    '¡Gracias por ver el vídeo!',
+    'Gracias por ver.',
+    '¡Suscríbete!',
+    'Suscríbete al canal.',
+    'Thanks for watching!',
+    'Thank you for watching.',
+    'Subtitles by the Amara.org community',
+    // Repetida o combinada con otra de la lista.
+    'Subtítulos realizados por la comunidad de Amara.org Subtítulos realizados por la comunidad de Amara.org',
+    '¡Gracias por ver el video! Suscríbete al canal.',
+  ])('detecta "%s"', (texto) => {
+    expect(esAlucinacionWhisper(texto)).toBe(true)
+  })
+
+  it.each([
+    '',
+    '   ',
+    'Hola, quiero cotizar unos exhibidores para mi tienda',
+    'Gracias por ver mi pedido, necesito la dirección',
+    'Gracias',
+    'Quiero suscribirme a su catálogo',
+  ])('no confunde texto real: "%s"', (texto) => {
+    expect(esAlucinacionWhisper(texto)).toBe(false)
+  })
+
+  it('limpiarTranscripcion vacía las alucinaciones y conserva lo demás', () => {
+    expect(limpiarTranscripcion(' ¡Gracias por ver el vídeo! ')).toBe('')
+    expect(limpiarTranscripcion(null)).toBe('')
+    expect(limpiarTranscripcion(' Necesito una mesa de acero ')).toBe('Necesito una mesa de acero')
+  })
+
+  it('transcribeAudio devuelve texto vacío si Whisper alucina', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(okResponse({ text: 'Subtítulos realizados por la comunidad de Amara.org', duration: 3 })),
+    )
+    const r = await transcribeAudio(args())
+    expect(r.text).toBe('')
+    expect(r.durationSeconds).toBe(3)
+    vi.unstubAllGlobals()
   })
 })

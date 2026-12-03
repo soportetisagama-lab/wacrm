@@ -48,6 +48,73 @@ function extensionForMimeType(mimeType: string): string {
   return EXTENSION_BY_MIME[bare] ?? 'ogg'
 }
 
+// ------------------------------------------------------------
+// Alucinaciones de Whisper: con un audio en silencio o con ruido,
+// Whisper suele "inventar" frases de subtítulos de YouTube ("Subtítulos
+// realizados por la comunidad de Amara.org", "¡Gracias por ver el
+// vídeo!"). Esas transcripciones se tratan como vacías: el audio no
+// tenía contenido.
+// ------------------------------------------------------------
+
+/** Frases que Whisper inventa en audios vacíos, ya normalizadas (ver normalizarTranscripcion). */
+const ALUCINACIONES_WHISPER: readonly string[] = [
+  'subtitulos realizados por la comunidad de amara org',
+  'subtitulos por la comunidad de amara org',
+  'subtitulado por la comunidad de amara org',
+  'subtitulos en espanol por la comunidad de amara org',
+  'subtitulos creados por la comunidad de amara org',
+  'subtitles by the amara org community',
+  'subtitles by amara org',
+  'amara org',
+  'muchas gracias por ver el video',
+  'gracias por ver el video',
+  'gracias por ver este video',
+  'gracias por ver',
+  'nos vemos en el proximo video',
+  'no olvides suscribirte',
+  'suscribete al canal',
+  'suscribete',
+  'dale like',
+  'thank you so much for watching',
+  'thank you for watching',
+  'thanks for watching',
+  'please subscribe',
+].map((f) => normalizarTranscripcion(f))
+  // Las más largas primero: "gracias por ver el video" antes que "gracias por ver".
+  .sort((a, b) => b.length - a.length)
+
+/** Minúsculas, sin tildes, sin puntuación y con espacios simples. */
+export function normalizarTranscripcion(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/**
+ * True si la transcripción entera es una alucinación conocida de Whisper
+ * (sola, repetida o combinada con otras de la lista). Un texto real que
+ * solo CONTIENE una de esas frases no cuenta. Vacío = false.
+ */
+export function esAlucinacionWhisper(texto: string | null | undefined): boolean {
+  let resto = normalizarTranscripcion(texto ?? '')
+  if (!resto) return false
+  while (resto) {
+    const frase = ALUCINACIONES_WHISPER.find((f) => resto === f || resto.startsWith(`${f} `))
+    if (!frase) return false
+    resto = resto.slice(frase.length).trim()
+  }
+  return true
+}
+
+/** Transcripción usable: '' si viene vacía o es una alucinación de Whisper. */
+export function limpiarTranscripcion(texto: string | null | undefined): string {
+  const t = (texto ?? '').trim()
+  return esAlucinacionWhisper(t) ? '' : t
+}
+
 export interface TranscribeAudioArgs {
   /** OpenAI-compatible API key — the account's auxiliary key
    *  (ai_configs.embeddings_api_key), independent of its main chat
@@ -136,7 +203,8 @@ export async function transcribeAudio(
 
   const data = (await res.json().catch(() => null)) as WhisperVerboseJsonResponse | null
   return {
-    text: typeof data?.text === 'string' ? data.text.trim() : '',
+    // Una alucinación de Whisper (audio en silencio o con ruido) cuenta como vacía.
+    text: typeof data?.text === 'string' ? limpiarTranscripcion(data.text) : '',
     durationSeconds: typeof data?.duration === 'number' ? data.duration : null,
   }
 }

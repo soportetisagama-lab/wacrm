@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadAiConfig } from '@/lib/ai/config'
 import { UNTRUSTED_CUSTOMER_CONTENT_GUARD } from '@/lib/ai/defaults'
+import { limpiarTranscripcion } from '@/lib/ai/transcribe'
 import { generateOpenAiStructured } from '@/lib/ai/providers/openai'
 import { logAiUsage } from '@/lib/ai/usage'
 
@@ -92,7 +93,7 @@ export function buildClasificarPrompt(businessContext?: string | null): string {
       '- "lead": el cliente quiere comprar, cotizar o consulta por productos o servicios de la empresa para Perú.\n' +
       '- "atc" con motivo:\n' +
       '  - "trabajo": busca empleo, prácticas o quiere dejar su CV.\n' +
-      '  - "spam": spam, publicidad, cadenas, bromas, niños jugando con el celular o mensajes y audios sin sentido.\n' +
+      '  - "spam": spam, publicidad, cadenas, bromas, niños jugando con el celular o mensajes y audios con palabras sin sentido.\n' +
       '  - "proveedor": ofrece productos o servicios a la empresa (vende, no compra), o busca alianzas, "socios estratégicos", ' +
       'convenios o una reunión o visita para presentar SU empresa o sus proyectos. La empresa solo vende sus productos: ' +
       'eso no es un lead aunque mencione proyectos, salvo que pida cotizar productos concretos.\n' +
@@ -105,6 +106,10 @@ export function buildClasificarPrompt(businessContext?: string | null): string {
       'También es "lead" quien quiere visitar la planta, la fábrica, el taller, la tienda o el showroom de la empresa, ' +
       'o agendar una visita o cita para ver productos o trabajos: es un posible cliente, nunca "proveedor" ni "otro_tema". ' +
       'La conversación puede tener uno o dos mensajes: con poca información, es "lead". ' +
+      'Los audios del cliente que llegaron vacíos, en silencio o con ruido NO aparecen en la conversación: son fallas ' +
+      'de la grabación o de la transcripción y nunca cuentan como spam. Si ves "[audio sin contenido]" o frases de ' +
+      'subtítulos de videos ("Subtítulos realizados por la comunidad de Amara.org", "Gracias por ver el video", ' +
+      '"Suscríbete"), tampoco son spam por sí solas: decide con el resto de la conversación. ' +
       'Ante la duda, responde "lead". Con "lead" el motivo es cadena vacía.\n' +
       'Responde siempre llamando a la tool con `tipo` y `motivo`.',
     UNTRUSTED_CUSTOMER_CONTENT_GUARD,
@@ -144,26 +149,61 @@ export function armarTranscripcion(lineas: readonly LineaConversacion[], numeroE
   return `Número extranjero: ${numeroExtranjero ? 'sí' : 'no'}\n\nConversación:\n${cuerpo || '(sin mensajes de texto)'}`
 }
 
-/** Últimas `limit` líneas de texto de la conversación, la más antigua primero. */
-async function cargarLineas(db: SupabaseClient, conversationId: string, limit: number): Promise<LineaConversacion[]> {
+/** Fila de `messages` que lee la clasificación. */
+export interface MensajeClasificar {
+  sender_type?: string | null
+  content_type?: string | null
+  content_text?: string | null
+  transcript?: string | null
+}
+
+export interface LineasConversacion {
+  /** Líneas con texto, la más antigua primero. */
+  lineas: LineaConversacion[]
+  /**
+   * Audios del cliente sin contenido: transcripción vacía, alucinación de
+   * Whisper (lib/ai/transcribe.ts) o todavía sin transcribir. Se omiten
+   * de `lineas`: no son evidencia de nada (tampoco de spam).
+   */
+  audiosSinContenido: number
+}
+
+/** Filas (la más antigua primero) a líneas para la IA, sin audios vacíos ni alucinados. */
+export function lineasDeMensajes(rows: readonly MensajeClasificar[]): LineasConversacion {
+  const lineas: LineaConversacion[] = []
+  let audiosSinContenido = 0
+  for (const r of rows) {
+    // Audios: el texto está en `transcript` (content_text puede venir vacío).
+    const texto = r.content_text?.trim() || limpiarTranscripcion(r.transcript)
+    if (!texto) {
+      if (r.content_type === 'audio' && r.sender_type === 'customer') audiosSinContenido++
+      continue
+    }
+    const de = r.sender_type === 'customer' ? 'Cliente' : r.sender_type === 'agent' ? 'Asesor' : 'Bot'
+    lineas.push({ de, texto })
+  }
+  return { lineas, audiosSinContenido }
+}
+
+/**
+ * True si, quitando los audios sin contenido, al cliente no le queda más
+ * que el primer mensaje (el saludo del anuncio) o nada: es el caso normal
+ * del primer mensaje de un anuncio y va como lead, sin preguntar a la IA.
+ */
+export function soloSaludoYAudiosVacios(l: LineasConversacion): boolean {
+  return l.audiosSinContenido > 0 && l.lineas.filter((x) => x.de === 'Cliente').length <= 1
+}
+
+/** Últimas `limit` filas de la conversación, la más antigua primero. */
+async function cargarLineas(db: SupabaseClient, conversationId: string, limit: number): Promise<LineasConversacion> {
   const { data, error } = await db
     .from('messages')
-    .select('sender_type, content_text, transcript')
+    .select('sender_type, content_type, content_text, transcript')
     .eq('conversation_id', conversationId)
     .order('created_at', { ascending: false })
     .limit(limit)
   if (error) throw new Error(`mensajes: ${error.message}`)
-  const rows = (data ?? []) as { sender_type?: string; content_text?: string | null; transcript?: string | null }[]
-  return rows
-    .reverse()
-    .map((r): LineaConversacion | null => {
-      // Audios: el texto está en `transcript` (content_text puede venir vacío).
-      const texto = (r.content_text?.trim() || r.transcript?.trim() || '').trim()
-      if (!texto) return null
-      const de = r.sender_type === 'customer' ? 'Cliente' : r.sender_type === 'agent' ? 'Asesor' : 'Bot'
-      return { de, texto }
-    })
-    .filter((l): l is LineaConversacion => l !== null)
+  return lineasDeMensajes(((data ?? []) as MensajeClasificar[]).reverse())
 }
 
 /**
@@ -176,7 +216,14 @@ export function clasificadorOpenAi(db: SupabaseClient): ClasificadorDerivacion {
     const config = await loadAiConfig(db, accountId)
     if (!config) throw new Error('la cuenta no tiene IA activa')
     if (config.provider !== 'openai') throw new Error('la IA de la cuenta no es OpenAI')
-    const lineas = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
+    const cargadas = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
+    // Audios vacíos (silencio, ruido o alucinación de Whisper) y nada más
+    // que el saludo: lead, como cualquier primer mensaje de un anuncio.
+    if (soloSaludoYAudiosVacios(cargadas)) {
+      console.log(LOG, 'clasificación: lead (solo saludo y audios sin contenido)', { conversationId })
+      return CLASIFICACION_LEAD
+    }
+    const lineas = cargadas.lineas
     const result = await generateOpenAiStructured({
       apiKey: config.apiKey,
       model: config.model,
@@ -268,7 +315,7 @@ export function verificadorPeruOpenAi(db: SupabaseClient): VerificadorPeru {
     try {
       const config = await loadAiConfig(db, accountId)
       if (!config || config.provider !== 'openai') return 'error'
-      const lineas = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
+      const { lineas } = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
       if (!lineas.some((l) => l.de === 'Cliente')) return 'no_claro'
       const result = await generateOpenAiStructured({
         apiKey: config.apiKey,
