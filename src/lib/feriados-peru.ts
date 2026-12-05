@@ -99,3 +99,8 @@ export function fechaLima(date: Date): string {
 export function diaAnterior(fecha: string): string {
   return sumarDias(fecha, -1)
 }
+
+/** Día siguiente, "AAAA-MM-DD". */
+export function diaSiguiente(fecha: string): string {
+  return sumarDias(fecha, 1)
+}

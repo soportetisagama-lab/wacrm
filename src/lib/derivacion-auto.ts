@@ -138,7 +138,7 @@ export function notaAlertaXlr9(motivo: MotivoAlerta): string {
 }
 
 /** Inicio de la nota cuando se envió la plantilla de reapertura (lib/derivacion-reapertura.ts). */
-export const NOTA_PLANTILLA_REAPERTURA = 'Plantilla enviada 7:00'
+export const NOTA_PLANTILLA_REAPERTURA = 'Plantilla enviada 19:00'
 
 /** Inicio de la nota cuando se envió la plantilla justo antes de derivar desde la cola. */
 export const NOTA_PLANTILLA_COLA = 'Plantilla enviada antes de derivar'
