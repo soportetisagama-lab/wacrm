@@ -373,6 +373,7 @@ async function runSendLoop(db: SupabaseClient, ctx: SendContext): Promise<void> 
           template: ctx.template,
           params: resolveVariables(ctx.variables, contact, customValues.get(contact.id)),
           messageParams: ctx.messageParams,
+          contacto: contact,
         })
 
         if (outcome.status === 'sent') {
