@@ -141,7 +141,7 @@ async function runFlowsCron(): Promise<Response> {
   // en XLR8 (lib/xlr8/apertura-cierre.ts). Fire-and-forget; never throws.
   void runAperturaCierreSiToca(admin, now)
 
-  // Plantilla de reapertura (lunes / día después de feriado, 07:00) a los
+  // Plantilla de reapertura (domingo / último día sin derivación, 19:00) a los
   // chats en cola con la ventana de 24 h cerrada (lib/derivacion-reapertura.ts).
   // Apagada sin REAPERTURA_PLANTILLA=1. Fire-and-forget; never throws.
   void runReaperturaSiToca(admin, now)
