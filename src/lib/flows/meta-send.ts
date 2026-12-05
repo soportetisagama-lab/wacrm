@@ -20,6 +20,8 @@ import {
   type RecipientIdentifier,
 } from '@/lib/whatsapp/recipient'
 import { supabaseAdmin } from './admin-client'
+import { enModoPrueba, esFilaPrueba } from '@/lib/modo-prueba/estado'
+import { runEnModoPrueba } from '@/lib/modo-prueba/servidor'
 
 // ------------------------------------------------------------
 // Flows-side Meta sender (interactive variants).
@@ -73,12 +75,18 @@ export async function engineSendText(
 
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, whatsapp_user_id')
+    .select('*')
     .eq('id', args.contactId)
     .eq('account_id', args.accountId)
     .maybeSingle()
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
+  }
+
+  // Conversación del simulador "Probar bot" (p. ej. un recordatorio del
+  // cron): se guarda sin enviar a Meta (lib/modo-prueba).
+  if (esFilaPrueba(contact) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId: args.conversationId }, () => engineSendText(args))
   }
 
   // Phone wins when present; falls back to the contact's BSUID for
@@ -194,12 +202,18 @@ export async function engineSendMedia(
 
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, whatsapp_user_id')
+    .select('*')
     .eq('id', args.contactId)
     .eq('account_id', args.accountId)
     .maybeSingle()
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
+  }
+
+  // Conversación del simulador "Probar bot" (p. ej. un recordatorio del
+  // cron): se guarda sin enviar a Meta (lib/modo-prueba).
+  if (esFilaPrueba(contact) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId: args.conversationId }, () => engineSendMedia(args))
   }
 
   // Phone wins when present; falls back to the contact's BSUID for
@@ -359,12 +373,18 @@ async function sendInteractiveViaMeta(
   // Migration 017 moved both tables to account-scoped tenancy.
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, whatsapp_user_id')
+    .select('*')
     .eq('id', input.contactId)
     .eq('account_id', input.accountId)
     .maybeSingle()
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
+  }
+
+  // Conversación del simulador "Probar bot" (p. ej. un recordatorio del
+  // cron): se guarda sin enviar a Meta (lib/modo-prueba).
+  if (esFilaPrueba(contact) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId: input.conversationId }, () => sendInteractiveViaMeta(input))
   }
 
   // Phone wins when present; falls back to the contact's BSUID for

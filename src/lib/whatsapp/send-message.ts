@@ -48,6 +48,8 @@ import {
 } from '@/lib/whatsapp/recipient';
 import type { MessageTemplate } from '@/types';
 import { isMessageTemplate } from '@/lib/whatsapp/template-row-guard';
+import { enModoPrueba, esFilaPrueba } from '@/lib/modo-prueba/estado';
+import { runEnModoPrueba } from '@/lib/modo-prueba/servidor';
 
 export const MEDIA_KINDS = ['image', 'video', 'document', 'audio'] as const;
 export const VALID_MESSAGE_TYPES = [
@@ -240,6 +242,12 @@ export async function sendMessageToConversation(
   const contact = conversation.contact;
   if (!contact) {
     throw new SendMessageError('bad_request', 'Contact not found', 400);
+  }
+
+  // Conversación del simulador "Probar bot": se guarda sin enviar a Meta
+  // (lib/modo-prueba).
+  if ((esFilaPrueba(contact) || esFilaPrueba(conversation)) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId }, () => sendMessageToConversation(db, accountId, params));
   }
 
   // Phone wins when present (unchanged behavior for every contact

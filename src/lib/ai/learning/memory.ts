@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { conversacionesPrueba } from '@/lib/modo-prueba/servidor'
 import { loadAiConfig } from '../config'
 import { logAiUsage } from '../usage'
 import { checkLearnable, hasBareFigure, redactSensitive } from './guards'
@@ -279,8 +280,12 @@ export async function sweepCustomerMemory(admin: SupabaseClient, now: Date): Pro
     .limit(CANDIDATE_SCAN)
   if (error) throw new Error(`conversation scan: ${error.message}`)
   if (!convs?.length) return summary
+  // El chat del simulador "Probar bot" no genera memoria de cliente.
+  const prueba = await conversacionesPrueba(admin, (convs as ConvRow[]).map((c) => c.id))
+  const reales = (convs as ConvRow[]).filter((c) => !prueba.has(c.id))
+  if (!reales.length) return summary
 
-  const contactIds = [...new Set((convs as ConvRow[]).map((c) => c.contact_id))]
+  const contactIds = [...new Set(reales.map((c) => c.contact_id))]
   const { data: mems, error: memErr } = await admin
     .from('contact_ai_memory')
     .select('contact_id, memory, last_message_at_seen, cleared_at')
@@ -297,7 +302,7 @@ export async function sweepCustomerMemory(admin: SupabaseClient, now: Date): Pro
     throw new Error(`memory scan: ${memErr.message}`)
   }
   const memories = (mems ?? []) as MemoryRow[]
-  const stale = pickStaleConversations(convs as ConvRow[], memories)
+  const stale = pickStaleConversations(reales, memories)
   summary.candidates = stale.length
   if (stale.length === 0) return summary
 

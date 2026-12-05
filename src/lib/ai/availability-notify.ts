@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendPushToUser } from '@/lib/notifications/push-send'
+import { enModoPrueba } from '@/lib/modo-prueba/estado'
 
 // ============================================================
 // Tell the account's admins — and nobody else — that the AI stopped
@@ -20,6 +21,8 @@ export async function notifyAdminsAiUnavailable(
   accountId: string,
   now: number = Date.now(),
 ): Promise<void> {
+  // Simulador "Probar bot": no se avisa a los administradores.
+  if (enModoPrueba()) return
   const last = lastNotifiedAt.get(accountId)
   if (last !== undefined && now - last < NOTIFY_EVERY_MS) return
   lastNotifiedAt.set(accountId, now)

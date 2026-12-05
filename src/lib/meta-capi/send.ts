@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { enModoPrueba } from '@/lib/modo-prueba/estado';
 import { decrypt } from '@/lib/whatsapp/encryption';
 
 import { buildEventId } from './event-id';
@@ -63,6 +64,8 @@ const REFERRAL_LOOKBACK_DAYS = 90;
 const CHUNK = 200;
 
 export function isMetaCapiEnabled(): boolean {
+  // Simulador "Probar bot": nunca se envían señales a Meta.
+  if (enModoPrueba()) return false;
   return process.env.META_CAPI_ENABLED?.trim().toLowerCase() === 'true';
 }
 
