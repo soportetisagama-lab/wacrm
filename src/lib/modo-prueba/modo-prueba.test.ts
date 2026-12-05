@@ -16,8 +16,8 @@ import {
   textoNotaPrueba,
 } from './estado'
 import {
-  conModoPruebaSiContacto,
   conversacionesPrueba,
+  desmarcarPruebaSiEntranteReal,
   esConversacionPrueba,
   registrarNotaPrueba,
   runEnModoPrueba,
@@ -41,6 +41,7 @@ import {
   type DerivacionStore,
 } from '@/lib/derivacion-auto'
 import { elegirTelefonoPrueba, telefonoPrueba } from '@/lib/probar-bot/simulador'
+import { PLANTILLA_BLOQUEADA_PRUEBA, sendTemplateToPhone } from '@/lib/whatsapp/send-template-to-phone'
 
 // ------------------------------------------------------------
 // BD falsa mínima: registra cada operación y responde vacío.
@@ -119,10 +120,6 @@ describe('contexto de prueba', () => {
     expect(esFilaPrueba(null)).toBe(false)
   })
 
-  it('conModoPruebaSiContacto activa el modo prueba solo para el contacto de prueba', async () => {
-    expect(await conModoPruebaSiContacto({ es_prueba: true }, 'c1', async () => enModoPrueba())).toBe(true)
-    expect(await conModoPruebaSiContacto({ es_prueba: false }, 'c1', async () => enModoPrueba())).toBe(false)
-  })
 })
 
 describe('envíos a Meta (whatsapp/meta-api)', () => {
@@ -309,5 +306,67 @@ describe('celulares reservados del simulador', () => {
     expect(elegirTelefonoPrueba(['51900000000', '+51 900 000 001'])).toBe('51900000002')
     const todos = Array.from({ length: 100 }, (_, n) => telefonoPrueba(n))
     expect(elegirTelefonoPrueba(todos)).toBeNull()
+  })
+})
+
+describe('plantillas por teléfono (difusiones, reapertura 19:00)', () => {
+  const base = {
+    phoneNumberId: 'pn',
+    accessToken: 'tok',
+    phone: '51900000000',
+    templateName: 't',
+    language: 'es',
+  }
+
+  it('no envía si el contacto o la conversación es de prueba', async () => {
+    const r1 = await sendTemplateToPhone({ ...base, contacto: { id: 'ct', es_prueba: true } })
+    const r2 = await sendTemplateToPhone({ ...base, conversacion: { id: 'c1', es_prueba: true } })
+    expect(r1).toEqual({ status: 'failed', error: PLANTILLA_BLOQUEADA_PRUEBA })
+    expect(r2).toEqual({ status: 'failed', error: PLANTILLA_BLOQUEADA_PRUEBA })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('no envía en modo prueba', async () => {
+    const r = await runEnModoPrueba({ conversationId: 'c1' }, () => sendTemplateToPhone(base))
+    expect(r.status).toBe('failed')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('un contacto real (o sin la columna es_prueba) se envía como siempre', async () => {
+    const r = await sendTemplateToPhone({ ...base, contacto: { id: 'ct', phone: '51900000000' } })
+    expect(r).toEqual({ status: 'sent', messageId: 'wamid.REAL' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('mensaje real de un contacto de prueba (webhook)', () => {
+  it('le quita la marca al contacto y a sus conversaciones', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { db, ops } = fakeDb({ data: null, error: null })
+    const contacto = { id: 'ct', es_prueba: true }
+    expect(await desmarcarPruebaSiEntranteReal(db, contacto)).toBe(true)
+    const updates = ops.filter((o) => o.op === 'update')
+    expect(updates).toEqual([
+      { table: 'contacts', op: 'update', payload: { es_prueba: false } },
+      { table: 'conversations', op: 'update', payload: { es_prueba: false } },
+    ])
+    expect(contacto.es_prueba).toBe(false)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('no hace nada con un contacto normal ni sin la columna (sin la 101)', async () => {
+    const { db, ops } = fakeDb()
+    expect(await desmarcarPruebaSiEntranteReal(db, { id: 'ct', es_prueba: false })).toBe(false)
+    expect(await desmarcarPruebaSiEntranteReal(db, { id: 'ct' })).toBe(false)
+    expect(await desmarcarPruebaSiEntranteReal(db, null)).toBe(false)
+    expect(ops).toHaveLength(0)
+  })
+
+  it('no lanza si la BD falla', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { db } = fakeDb({ data: null, error: { code: '42703', message: 'column es_prueba does not exist' } })
+    expect(await desmarcarPruebaSiEntranteReal(db, { id: 'ct', es_prueba: true })).toBe(true)
+    warn.mockRestore()
   })
 })

@@ -49,6 +49,7 @@ import { routeExtranjeroFueraDePeru } from '@/lib/extranjero-fuera-peru'
 import { persistInboundImage } from '@/lib/ai/inbound-image'
 import { persistInboundMedia } from '@/lib/whatsapp/inbound-media'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
+import { desmarcarPruebaSiEntranteReal } from '@/lib/modo-prueba/servidor'
 import { sendPushToUser } from '@/lib/notifications/push-send'
 
 // Push notification body for non-text inbound content — mirrors
@@ -1535,6 +1536,9 @@ async function processMessage(
     ))
   if (!contactOutcome) return
   const contactRecord = contactOutcome.contact
+  // Un cliente real que escribe desde un celular reservado del simulador
+  // "Probar bot" nunca debe quedar oculto: se le quita la marca de prueba.
+  await desmarcarPruebaSiEntranteReal(supabaseAdmin(), contactRecord)
 
   // Find or create conversation
   const convResult = await findOrCreateConversation(

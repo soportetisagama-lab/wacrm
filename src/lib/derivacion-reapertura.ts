@@ -119,7 +119,8 @@ async function enviarPlantillaSiCerrada(
   const cred = credenciales.get(conv.account_id)
   if (!cred) return 'omitida'
 
-  const { data: contacto } = await db.from('contacts').select('phone').eq('id', conv.contact_id).maybeSingle()
+  // '*' para leer también es_prueba si existe (migración 101), sin fallar si no.
+  const { data: contacto } = await db.from('contacts').select('*').eq('id', conv.contact_id).maybeSingle()
   const phone = (contacto as { phone?: string | null } | null)?.phone
   if (!phone) return 'omitida'
 
@@ -130,6 +131,8 @@ async function enviarPlantillaSiCerrada(
     templateName: cfg.plantilla,
     language: cfg.idioma,
     template: cred.template,
+    contacto,
+    conversacion: conv,
   })
   if (envio.status !== 'sent') {
     console.error(LOG, 'no se envió la plantilla:', envio.error, { conversationId: conv.id })

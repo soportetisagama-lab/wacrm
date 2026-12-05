@@ -82,19 +82,30 @@ export function runEnModoPrueba<T>(ctx: ContextoPrueba, fn: () => T): T {
 }
 
 /**
- * Si el contacto es de prueba y no estamos ya en modo prueba (p. ej. un
- * recordatorio del cron sobre la conversación de prueba), corre `fn`
- * dentro del modo prueba. Si no, la corre tal cual.
+ * Mensaje entrante REAL (webhook de Meta) de un contacto marcado como de
+ * prueba: solo puede pasar si un cliente real escribe desde un celular
+ * reservado del simulador (51 900 000 0NN). Se quita la marca al contacto
+ * y a sus conversaciones para que nunca quede oculto ni sin respuesta.
+ * Devuelve true si desmarcó. Nunca lanza; sin la migración 101 la fila no
+ * trae es_prueba y no hace nada.
  */
-export function conModoPruebaSiContacto<T>(
-  contact: unknown,
-  conversationId: string | null,
-  fn: () => Promise<T>,
-): Promise<T> {
-  if (esFilaPrueba(contact) && !enModoPrueba()) {
-    return runEnModoPrueba({ conversationId }, fn)
+export async function desmarcarPruebaSiEntranteReal(
+  db: SupabaseClient,
+  contact: { id?: unknown; es_prueba?: unknown } | null | undefined,
+): Promise<boolean> {
+  if (enModoPrueba() || !esFilaPrueba(contact) || typeof contact?.id !== 'string') return false
+  const id = contact.id
+  console.warn('[modo prueba] mensaje real de un contacto de prueba: se quita la marca', { contactId: id })
+  try {
+    const c = await db.from('contacts').update({ es_prueba: false }).eq('id', id)
+    if (c.error) console.warn('[modo prueba] no se pudo desmarcar el contacto:', c.error.message)
+    const v = await db.from('conversations').update({ es_prueba: false }).eq('contact_id', id)
+    if (v.error) console.warn('[modo prueba] no se pudo desmarcar la conversación:', v.error.message)
+  } catch (err) {
+    console.warn('[modo prueba] no se pudo desmarcar:', err)
   }
-  return fn()
+  contact.es_prueba = false
+  return true
 }
 
 /**

@@ -1,6 +1,10 @@
 import { sendTemplateMessage } from '@/lib/whatsapp/meta-api'
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder'
 import type { MessageTemplate } from '@/types'
+import { enModoPrueba, esFilaPrueba } from '@/lib/modo-prueba/estado'
+
+/** Error devuelto cuando el destino es la conversación de prueba. */
+export const PLANTILLA_BLOQUEADA_PRUEBA = '[Prueba] Plantilla no enviada: conversación de prueba'
 import {
   sanitizePhoneForMeta,
   isValidE164,
@@ -17,6 +21,13 @@ export interface SendTemplateToPhoneArgs {
   template?: MessageTemplate
   params?: string[]
   messageParams?: SendTimeParams
+  /**
+   * Fila del contacto y/o la conversación destino, si el llamador la
+   * tiene: si alguna es del simulador "Probar bot" (`es_prueba`), no se
+   * envía nada (lib/modo-prueba).
+   */
+  contacto?: unknown
+  conversacion?: unknown
 }
 
 export type SendTemplateToPhoneResult =
@@ -32,6 +43,9 @@ export type SendTemplateToPhoneResult =
 export async function sendTemplateToPhone(
   args: SendTemplateToPhoneArgs,
 ): Promise<SendTemplateToPhoneResult> {
+  if (enModoPrueba() || esFilaPrueba(args.contacto) || esFilaPrueba(args.conversacion)) {
+    return { status: 'failed', error: PLANTILLA_BLOQUEADA_PRUEBA }
+  }
   const sanitized = sanitizePhoneForMeta(args.phone)
   if (!isValidE164(sanitized)) {
     return { status: 'failed', error: 'Invalid phone number format' }
