@@ -1,20 +1,22 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { HORARIO_DERIVACION, NOTA_PLANTILLA_COLA, NOTA_PLANTILLA_REAPERTURA } from '@/lib/derivacion-auto'
-import { diaAnterior, fechaLima } from '@/lib/feriados-peru'
+import { diaAnterior, diaSiguiente, fechaLima } from '@/lib/feriados-peru'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { sendTemplateToPhone } from '@/lib/whatsapp/send-template-to-phone'
 import type { MessageTemplate } from '@/types'
 
 // ============================================================
-// Plantilla de reapertura (lunes y día después de feriado, 7:00 Lima).
+// Plantilla de reapertura (domingo o feriado previo a un día con
+// derivación, 19:00 Lima).
 //
-// Los chats que quedaron en la cola de derivación durante el domingo o
-// un feriado llegan al lunes con la ventana de 24 h de WhatsApp cerrada:
-// el asesor no podría escribirles. A las 7:00 se les envía la plantilla
-// aprobada `reapertura_consulta` (botón "Quiero que me atiendan") y se
-// deja la nota "Plantilla enviada 7:00 (dd/mm)". A las 8:00 la cola los
-// deriva como siempre.
+// Los chats que quedaron en la cola de derivación desde el sábado por la
+// tarde llegan al lunes con la ventana de 24 h de WhatsApp cerrada: el
+// asesor no podría escribirles. El domingo a las 19:00 se les envía la
+// plantilla aprobada `reapertura_consulta` (botón "Quiero que me atiendan")
+// y se deja la nota "Plantilla enviada 19:00 (dd/mm)". Si el cliente
+// responde, la ventana sigue abierta el lunes y la cola los deriva a las
+// 8:00 como siempre.
 //
 // Solo si REAPERTURA_PLANTILLA=1 (apagado por defecto). Nombre e idioma:
 // REAPERTURA_PLANTILLA_NOMBRE (reapertura_consulta) y
@@ -26,9 +28,9 @@ const LOG = '[derivacion-reapertura]'
 const VENTANA_24H_MS = 24 * 60 * 60_000
 /** Chats revisados como máximo por pasada. */
 export const REAPERTURA_LIMITE = 200
-/** Ventana de envío (Lima): 07:00 a 07:30. */
-const DESDE_MIN = 7 * 60
-const HASTA_MIN = 7 * 60 + 30
+/** Ventana de envío (Lima): 19:00 a 19:30. */
+const DESDE_MIN = 19 * 60
+const HASTA_MIN = 19 * 60 + 30
 
 type Env = Record<string, string | undefined>
 
@@ -53,9 +55,9 @@ function diaSinDerivacion(fecha: string, feriado: (f: string) => boolean): boole
 }
 
 /**
- * Pura: fecha de Lima si ahora toca enviar (07:00–07:29 de un día con
- * derivación cuyo día anterior no tuvo: lunes o día después de feriado),
- * o null. Por defecto los feriados cuentan solo si pausan la derivación
+ * Pura: fecha de Lima si ahora toca enviar (19:00–19:29 de un día sin
+ * derivación cuyo día siguiente sí tiene: domingo o último feriado antes
+ * de volver a derivar), o null. Por defecto los feriados cuentan solo si pausan la derivación
  * (FERIADOS_PAUSAN_DERIVACION=1): si no, ese día sí se derivó.
  */
 export function tocaReapertura(
@@ -66,8 +68,8 @@ export function tocaReapertura(
   const minuto = lima.getUTCHours() * 60 + lima.getUTCMinutes()
   if (minuto < DESDE_MIN || minuto >= HASTA_MIN) return null
   const hoy = fechaLima(now)
-  if (diaSinDerivacion(hoy, feriado)) return null
-  return diaSinDerivacion(diaAnterior(hoy), feriado) ? hoy : null
+  if (!diaSinDerivacion(hoy, feriado)) return null
+  return diaSinDerivacion(diaSiguiente(hoy), feriado) ? null : hoy
 }
 
 /** Pura: true si la ventana de 24 h ya cerró (o no hay mensaje del cliente). */
@@ -75,7 +77,7 @@ export function ventanaCerrada(ultimoDelCliente: Date | null, now: Date): boolea
   return !ultimoDelCliente || now.getTime() - ultimoDelCliente.getTime() >= VENTANA_24H_MS
 }
 
-/** Nota del día, p. ej. "Plantilla enviada 7:00 (16/11)". */
+/** Nota del día, p. ej. "Plantilla enviada 19:00 (15/11)". */
 export function notaReapertura(fecha: string): string {
   return `${NOTA_PLANTILLA_REAPERTURA} (${fecha.slice(8, 10)}/${fecha.slice(5, 7)})`
 }
@@ -179,7 +181,12 @@ export function plantillaAntesDeDerivar(
       const conv = data as (ConvCola & { channel?: string | null }) | null
       if (!conv || (conv.channel ?? 'whatsapp') !== 'whatsapp') return
       const resumen = conv.ai_handoff_summary ?? ''
-      if (resumen.includes(notaReapertura(fecha)) || resumen.includes(notaPlantillaCola(fecha))) return
+      if (
+        resumen.includes(notaReapertura(fecha)) ||
+        resumen.includes(notaReapertura(diaAnterior(fecha))) ||
+        resumen.includes(notaPlantillaCola(fecha))
+      )
+        return
       await enviarPlantillaSiCerrada(db, conv, notaPlantillaCola(fecha), now, cfg, credenciales)
     } catch (err) {
       console.error(LOG, err instanceof Error ? err.message : err, { conversationId })
