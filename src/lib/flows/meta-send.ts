@@ -20,6 +20,8 @@ import {
   type RecipientIdentifier,
 } from '@/lib/whatsapp/recipient'
 import { supabaseAdmin } from './admin-client'
+import { enModoPrueba, esFilaPrueba } from '@/lib/modo-prueba/estado'
+import { runEnModoPrueba } from '@/lib/modo-prueba/servidor'
 import { isSocialContact, sendSocialOutbound, type SocialOutbound } from '@/lib/social/send'
 
 /**
@@ -101,6 +103,12 @@ export async function engineSendText(
     .maybeSingle()
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
+  }
+
+  // Conversación del simulador "Probar bot" (p. ej. un recordatorio del
+  // cron): se guarda sin enviar a Meta (lib/modo-prueba).
+  if (esFilaPrueba(contact) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId: args.conversationId }, () => engineSendText(args))
   }
 
   const socialMid = await sendIfSocial(args.accountId, args.conversationId, contact, {
@@ -238,6 +246,12 @@ export async function engineSendMedia(
     .maybeSingle()
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
+  }
+
+  // Conversación del simulador "Probar bot" (p. ej. un recordatorio del
+  // cron): se guarda sin enviar a Meta (lib/modo-prueba).
+  if (esFilaPrueba(contact) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId: args.conversationId }, () => engineSendMedia(args))
   }
 
   const socialMid = await sendIfSocial(args.accountId, args.conversationId, contact, {
@@ -421,6 +435,12 @@ async function sendInteractiveViaMeta(
     .maybeSingle()
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
+  }
+
+  // Conversación del simulador "Probar bot" (p. ej. un recordatorio del
+  // cron): se guarda sin enviar a Meta (lib/modo-prueba).
+  if (esFilaPrueba(contact) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId: input.conversationId }, () => sendInteractiveViaMeta(input))
   }
 
   const socialMid = await sendIfSocial(input.accountId, input.conversationId, contact, {

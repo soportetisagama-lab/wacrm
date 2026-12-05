@@ -20,6 +20,14 @@ import {
   type VerificadorPeru,
 } from '@/lib/derivacion-clasificar'
 import { esFeriado, feriadosPausanDerivacion } from '@/lib/feriados-peru'
+import {
+  enModoPrueba,
+  NOTA_DERIVACION_AUTO,
+  NOTA_DERIVACION_EXTRANJERO,
+  NOTA_DERIVACION_FUERA_PERU,
+  NOTA_RECLASIFICACION,
+} from '@/lib/modo-prueba/estado'
+import { esConversacionPrueba, registrarNotaPrueba } from '@/lib/modo-prueba/servidor'
 
 // ============================================================
 // Derivación automática de leads de WhatsApp al sistema PHP XLR8.
@@ -497,6 +505,13 @@ export interface DerivacionStore {
    * otro proceso ya la sacó (idempotencia).
    */
   dequeue(conversationId: string): Promise<{ agente: string | null } | null>
+  /**
+   * True si es la conversación del simulador "Probar bot" (lib/modo-prueba):
+   * nunca se deriva ni se llama al PHP. Sin implementar = nunca.
+   */
+  esPrueba?(conversationId: string): Promise<boolean>
+  /** Deja la nota "[Prueba] Aquí se derivaría…" en el simulador. */
+  notaPrueba?(conversationId: string, texto: string): Promise<void>
 }
 
 export type DerivacionResultado =
@@ -520,6 +535,8 @@ export type DerivacionResultado =
   | 'sin_usuario'
   | 'con_asesor'
   | 'alerta_atc'
+  /** Conversación del simulador "Probar bot": no se deriva (lib/modo-prueba). */
+  | 'modo_prueba'
 
 interface RespuestaPhp {
   ok?: unknown
@@ -746,6 +763,10 @@ export async function derivarAuto(
   try {
     const conv = await store.loadConversation(conversationId)
     if (!conv) return 'sin_conversacion'
+    if (await store.esPrueba?.(conversationId)) {
+      await store.notaPrueba?.(conversationId, NOTA_DERIVACION_AUTO)
+      return 'modo_prueba'
+    }
     agente = conv.assigned_agent_id ?? null
     if ((conv.channel ?? 'whatsapp') !== 'whatsapp') return 'no_whatsapp'
     if (
@@ -988,6 +1009,8 @@ export async function derivarAuto(
 /** Store real sobre Supabase (cliente service role). */
 export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
   return {
+    esPrueba: (id) => esConversacionPrueba(db, id),
+    notaPrueba: (id, texto) => registrarNotaPrueba(db, id, texto),
     async loadConversation(id) {
       const base = 'account_id, channel, contact_id, assigned_agent_id, status'
       const full = await db
@@ -1413,6 +1436,8 @@ export async function barrerSinCola(store: DerivacionStore, now: Date): Promise<
       new Date(now.getTime() - BARRIDO_QUIETO_HORAS * 60 * 60_000),
     )
     for (const { id, at } of items) {
+      // El chat del simulador "Probar bot" nunca entra a la cola.
+      if (await store.esPrueba?.(id)) continue
       if (await store.enqueue(id, at, null).catch(() => false)) n++
     }
     if (n) console.log(LOG, `barrido: ${n} chat(s) sin asesor vuelven a la cola`)
@@ -1489,6 +1514,10 @@ export async function derivarExtranjeroSiParaPeru(
   try {
     const conv = await store.loadConversation(conversationId)
     if (!conv || (conv.channel ?? 'whatsapp') !== 'whatsapp') return 'no_aplica'
+    if (await store.esPrueba?.(conversationId)) {
+      await store.notaPrueba?.(conversationId, NOTA_DERIVACION_EXTRANJERO)
+      return 'no_aplica'
+    }
     const contact = await store.loadContact(conv.contact_id)
     if (!esNumeroExtranjero(contact?.phone) || !celularDerivacion(contact?.phone)) return 'no_aplica'
     if (!debeDerivarCelular(contact?.phone, deps.numerosPrueba)) return 'no_aplica'
@@ -1553,6 +1582,10 @@ export async function derivarExtranjeroFueraDePeru(
   try {
     const conv = await store.loadConversation(conversationId)
     if (!conv) return 'no_aplica'
+    if (await store.esPrueba?.(conversationId)) {
+      await store.notaPrueba?.(conversationId, NOTA_DERIVACION_FUERA_PERU)
+      return 'modo_prueba'
+    }
     if (conv.derivado_auto_at) {
       if (!alertaExtranjeroDe(conv.derivacion_clasificacion)) return 'no_aplica'
       if (!(await store.reabrirAlertaExtranjeroComoAtc?.(conversationId))) return 'no_aplica'
@@ -1574,6 +1607,10 @@ export async function derivarExtranjeroFueraDePeru(
 /** Enganche del webhook: deriva en segundo plano al extranjero que dijo que no está en Perú. */
 export function programarDerivacionExtranjeroFueraDePeru(db: SupabaseClient, conversationId: string): void {
   if (!envListo(derivacionEnv())) return
+  if (enModoPrueba()) {
+    void registrarNotaPrueba(db, conversationId, NOTA_DERIVACION_FUERA_PERU)
+    return
+  }
   const task = () =>
     derivarExtranjeroFueraDePeru(conversationId, {
       store: supabaseDerivacionStore(db),
@@ -1592,6 +1629,10 @@ export function programarDerivacionExtranjeroFueraDePeru(db: SupabaseClient, con
 /** Enganche del webhook para números extranjeros (en segundo plano, como programarDerivacionAuto). */
 export function programarDerivacionExtranjero(db: SupabaseClient, conversationId: string): void {
   if (!envListo(derivacionEnv())) return
+  if (enModoPrueba()) {
+    void registrarNotaPrueba(db, conversationId, NOTA_DERIVACION_EXTRANJERO)
+    return
+  }
   const task = () =>
     derivarExtranjeroSiParaPeru(conversationId, {
       store: supabaseDerivacionStore(db),
@@ -1620,6 +1661,10 @@ export function programarDerivacionAuto(
   opciones: DerivarOpciones = {},
 ): void {
   if (!envListo(derivacionEnv())) return
+  if (enModoPrueba()) {
+    void registrarNotaPrueba(db, conversationId, NOTA_DERIVACION_AUTO)
+    return
+  }
   const task = () =>
     derivarAuto(
       conversationId,
@@ -1700,6 +1745,10 @@ export async function reclasificarAtcSiContenidoReal(
   try {
     const conv = await store.loadConversation(conversationId)
     if (!conv || (conv.channel ?? 'whatsapp') !== 'whatsapp' || conv.status === 'closed') return 'no_aplica'
+    if (await store.esPrueba?.(conversationId)) {
+      await store.notaPrueba?.(conversationId, NOTA_RECLASIFICACION)
+      return 'no_aplica'
+    }
     const motivo = motivoReclasificable(conv.derivacion_clasificacion)
     if (!motivo || !conv.derivado_auto_at) return 'no_aplica'
     const derivadoAt = new Date(conv.derivado_auto_at).getTime()
@@ -1809,6 +1858,7 @@ export function programarReclasificacionAtc(
   mensaje: { accountId: string; texto: string; audio?: InboundAudioRef },
 ): void {
   if (!envListo(derivacionEnv())) return
+  if (enModoPrueba()) return
   const task = () =>
     reclasificarAtcSiContenidoReal(conversationId, {
       store: supabaseDerivacionStore(db),

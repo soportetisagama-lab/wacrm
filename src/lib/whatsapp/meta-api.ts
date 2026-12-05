@@ -9,6 +9,8 @@
  * instead of a runtime rejection from Meta.
  */
 
+import { bloquearEnPrueba, enModoPrueba, idMensajePrueba } from '@/lib/modo-prueba/estado'
+
 const META_API_VERSION = 'v21.0'
 const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
 
@@ -123,6 +125,7 @@ export interface RegisterPhoneNumberResult {
 export async function registerPhoneNumber(
   args: RegisterPhoneNumberArgs
 ): Promise<RegisterPhoneNumberResult> {
+  bloquearEnPrueba('registerPhoneNumber')
   const { phoneNumberId, accessToken, pin } = args
   const url = `${META_API_BASE}/${phoneNumberId}/register`
   const response = await fetch(url, {
@@ -167,6 +170,7 @@ export interface SubscribeWabaToAppArgs {
 export async function subscribeWabaToApp(
   args: SubscribeWabaToAppArgs
 ): Promise<void> {
+  bloquearEnPrueba('subscribeWabaToApp')
   const { wabaId, accessToken } = args
   const url = `${META_API_BASE}/${wabaId}/subscribed_apps`
   const response = await fetch(url, {
@@ -268,6 +272,7 @@ export interface SendTextMessageArgs extends RecipientTarget {
 export async function sendTextMessage(
   args: SendTextMessageArgs
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const { phoneNumberId, accessToken, text, contextMessageId } = args
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
   const body: Record<string, unknown> = {
@@ -325,6 +330,7 @@ export interface SendMediaMessageArgs extends RecipientTarget {
 export async function sendMediaMessage(
   args: SendMediaMessageArgs,
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const { phoneNumberId, accessToken, kind, link, caption, filename, contextMessageId } = args
   if (!link) throw new Error('sendMediaMessage requires a link.')
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
@@ -410,6 +416,7 @@ export interface SendTemplateMessageArgs extends RecipientTarget {
 export async function sendTemplateMessage(
   args: SendTemplateMessageArgs
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const {
     phoneNumberId,
     accessToken,
@@ -510,6 +517,7 @@ export interface UploadResumableMediaArgs {
 export async function uploadResumableMedia(
   args: UploadResumableMediaArgs,
 ): Promise<{ handle: string }> {
+  bloquearEnPrueba('uploadResumableMedia')
   const { appId, accessToken, fileName, mimeType, bytes } = args
 
   // Step 1 — open an upload session.
@@ -587,6 +595,7 @@ export interface SubmitMessageTemplateResult {
 export async function submitMessageTemplate(
   args: SubmitMessageTemplateArgs
 ): Promise<SubmitMessageTemplateResult> {
+  bloquearEnPrueba('submitMessageTemplate')
   const { wabaId, accessToken, payload } = args
   const url = `${META_API_BASE}/${wabaId}/message_templates`
   const response = await fetch(url, {
@@ -638,6 +647,7 @@ export interface EditMessageTemplateResult {
 export async function editMessageTemplate(
   args: EditMessageTemplateArgs
 ): Promise<EditMessageTemplateResult> {
+  bloquearEnPrueba('editMessageTemplate')
   const { metaTemplateId, accessToken, components, category } = args
   const body: Record<string, unknown> = { components }
   if (category) body.category = category
@@ -676,6 +686,7 @@ export interface DeleteMessageTemplateArgs {
 export async function deleteMessageTemplate(
   args: DeleteMessageTemplateArgs
 ): Promise<void> {
+  bloquearEnPrueba('deleteMessageTemplate')
   const { wabaId, accessToken, name, metaTemplateId } = args
   const params = new URLSearchParams({ name })
   if (metaTemplateId) params.set('hsm_id', metaTemplateId)
@@ -712,6 +723,7 @@ export interface SendReactionMessageArgs extends RecipientTarget {
 export async function sendReactionMessage(
   args: SendReactionMessageArgs
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const { phoneNumberId, accessToken, targetMessageId, emoji } = args
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
   const response = await fetch(url, {
@@ -797,6 +809,7 @@ export interface SendInteractiveButtonsArgs extends RecipientTarget {
 export async function sendInteractiveButtons(
   args: SendInteractiveButtonsArgs
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const {
     phoneNumberId, accessToken,
     bodyText, headerText, footerText, buttons, contextMessageId,
@@ -904,6 +917,7 @@ export interface SendInteractiveListArgs extends RecipientTarget {
 export async function sendInteractiveList(
   args: SendInteractiveListArgs
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const {
     phoneNumberId, accessToken,
     bodyText, buttonLabel, headerText, footerText, sections, contextMessageId,
@@ -1019,6 +1033,7 @@ export interface SendRequestContactInfoArgs extends RecipientTarget {
 export async function sendRequestContactInfo(
   args: SendRequestContactInfoArgs
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const { phoneNumberId, accessToken, bodyText, contextMessageId } = args
   validateInteractiveBody(bodyText)
 
@@ -1150,6 +1165,7 @@ export interface CallActionArgs {
  * produced `sdpAnswer` (the agent's browser).
  */
 export async function callAction(args: CallActionArgs): Promise<void> {
+  bloquearEnPrueba('callAction')
   const { phoneNumberId, accessToken, callId, action, sdpAnswer } = args
   const body: Record<string, unknown> = {
     messaging_product: 'whatsapp',
@@ -1208,6 +1224,7 @@ export async function getCallPermission(args: {
 export async function sendCallPermissionRequest(
   args: RecipientTarget & { phoneNumberId: string; accessToken: string; bodyText: string },
 ): Promise<MetaSendResult> {
+  if (enModoPrueba()) return { messageId: idMensajePrueba() }
   const { phoneNumberId, accessToken, bodyText } = args
   validateInteractiveBody(bodyText)
   const response = await fetch(`${META_API_BASE}/${phoneNumberId}/messages`, {
@@ -1235,6 +1252,7 @@ export async function sendCallPermissionRequest(
 export async function startCall(
   args: RecipientTarget & { phoneNumberId: string; accessToken: string; sdpOffer: string },
 ): Promise<{ callId: string }> {
+  bloquearEnPrueba('startCall')
   const { phoneNumberId, accessToken, sdpOffer } = args
   const response = await fetch(`${META_API_BASE}/${phoneNumberId}/calls`, {
     method: 'POST',

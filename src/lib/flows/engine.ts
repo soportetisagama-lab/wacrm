@@ -81,6 +81,8 @@ import {
 } from "@/lib/ai/debounce";
 import { isAiKeyPaused, isAiOutOfServiceError } from "@/lib/ai/availability";
 import { notifyAdminsAiUnavailable } from "@/lib/ai/availability-notify";
+import { NOTA_TRASPASO } from "@/lib/modo-prueba/estado";
+import { esConversacionPrueba, registrarNotaPrueba } from "@/lib/modo-prueba/servidor";
 import { attentionFields } from "@/lib/conversations/attention";
 import { canAssignAgentToConversation } from "@/lib/conversations/assignee-guard";
 import { asesorReal } from "@/lib/conversations/perfil-sin-numero";
@@ -2990,8 +2992,11 @@ async function markConversationPendingHandoff(
     typeof current?.contact_id === "string"
       ? socialPhoneNote(await loadContactPhoneState(db, current.contact_id))
       : "";
+  // Simulador "Probar bot" (lib/modo-prueba): sin asignar asesor ni
+  // marcar no leído; el simulador muestra una nota en su lugar.
+  const prueba = await esConversacionPrueba(db, conversationId);
   const update: Record<string, unknown> = {
-    ...attentionFields(current?.unread_count),
+    ...(prueba ? {} : attentionFields(current?.unread_count)),
     status: "pending",
     ai_autoreply_disabled: true,
     // Conserva las notas de la derivación automática (asesor XLR8, cola).
@@ -3007,12 +3012,14 @@ async function markConversationPendingHandoff(
   // perfil "@" (chats sin número) cuenta como sin asesor.
   if (
     assignTo &&
+    !prueba &&
     !(await asesorReal(db, current?.assigned_agent_id as string | null | undefined)) &&
     (await canAssignAgentToConversation(db, assignTo, conversationId))
   ) {
     update.assigned_agent_id = assignTo;
   }
   await db.from("conversations").update(update).eq("id", conversationId);
+  if (prueba) await registrarNotaPrueba(db, conversationId, NOTA_TRASPASO);
   // Same advisor brief ("📋 Producto: …, Distrito: …") the free AI leaves
   // on its handoffs — without it a menu/collect_ai handoff only showed
   // the node's generic author note. `summary` stays as the fallback.

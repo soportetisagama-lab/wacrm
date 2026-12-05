@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
+import { conversacionesPrueba } from '@/lib/modo-prueba/servidor'
 
 /**
  * GET /api/leads/pending
@@ -78,7 +79,9 @@ export async function GET(request: Request) {
   // Phone-less contacts (WhatsApp usernames that hide the number) are
   // kept, with phone null: the PHP side lists them as "sin número" so
   // the ATC knows to ask for it in the chat instead of never seeing them.
-  const leads = (data as Row[]).map((r) => {
+  // El chat del simulador "Probar bot" nunca es un lead.
+  const prueba = await conversacionesPrueba(admin, (data as Row[]).map((r) => r.id))
+  const leads = (data as Row[]).filter((r) => !prueba.has(r.id)).map((r) => {
     const contact = Array.isArray(r.contacts) ? r.contacts[0] : r.contacts
     return {
       conversation_id: r.id,

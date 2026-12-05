@@ -8,6 +8,7 @@
 
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { getFirebaseMessaging } from "./firebase-admin";
+import { enModoPrueba } from "@/lib/modo-prueba/estado";
 
 interface PushPayload {
   title: string;
@@ -28,6 +29,8 @@ const RECIPIENT_UNREGISTERED_CODES = new Set([
 ]);
 
 export async function sendPushToUser(userId: string, payload: PushPayload): Promise<void> {
+  // Simulador "Probar bot": ningún aviso llega a los celulares del equipo.
+  if (enModoPrueba()) return;
   const messaging = getFirebaseMessaging();
   if (!messaging) return;
 

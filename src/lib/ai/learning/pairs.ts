@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { conversacionesPrueba } from '@/lib/modo-prueba/servidor'
 
 // ============================================================
 // Customer → reply pairs out of real chats, for the nightly learning
@@ -117,7 +118,10 @@ export async function loadRecentPairs(
     .order('last_message_at', { ascending: false })
     .limit(MAX_CONVERSATIONS)
   if (error) throw new Error(`conversations: ${error.message}`)
-  const ids = (convs ?? []).map((c) => c.id as string)
+  // El chat del simulador "Probar bot" nunca entra al aprendizaje.
+  const todos = (convs ?? []).map((c) => c.id as string)
+  const prueba = await conversacionesPrueba(db, todos)
+  const ids = todos.filter((id) => !prueba.has(id))
   const out: ReplyPair[] = []
   for (let k = 0; k < ids.length; k += CONV_BATCH) {
     const batch = ids.slice(k, k + CONV_BATCH)

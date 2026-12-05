@@ -30,6 +30,8 @@ import { loadCustomerMemory } from './learning/memory'
 import { loadLearnedRules } from './learning/rules'
 import { isAiKeyPaused, isAiOutOfServiceError } from './availability'
 import { notifyAdminsAiUnavailable } from './availability-notify'
+import { NOTA_TRASPASO } from '@/lib/modo-prueba/estado'
+import { esConversacionPrueba, registrarNotaPrueba } from '@/lib/modo-prueba/servidor'
 import { recentUserMessages } from './query'
 import { transcribeInboundAudio, type InboundAudioRef } from './inbound-audio'
 import {
@@ -282,8 +284,11 @@ async function markNeedsHuman(
     .select('unread_count, assigned_agent_id, ai_handoff_summary')
     .eq('id', args.conversationId)
     .maybeSingle()
+  // Simulador "Probar bot" (lib/modo-prueba): sin asignar asesor ni
+  // marcar no leído; el simulador muestra una nota en su lugar.
+  const prueba = await esConversacionPrueba(db, args.conversationId)
   const update: Record<string, unknown> = {
-    ...attentionFields(current?.unread_count),
+    ...(prueba ? {} : attentionFields(current?.unread_count)),
     // Also mark the thread 'pending' — mirrors markConversationPendingHandoff
     // (lib/flows/engine.ts) so the two independent "this needs a human"
     // signals (Flows' isConversationBotEligible checks `status`; this
@@ -304,6 +309,7 @@ async function markNeedsHuman(
   // trigger would reject the whole write, so skip the assignee instead.
   if (
     args.config.handoffAgentId &&
+    !prueba &&
     !(await asesorReal(db, args.assignedAgentId)) &&
     !(await asesorReal(db, current?.assigned_agent_id as string | null | undefined)) &&
     (await canAssignAgentToConversation(db, args.config.handoffAgentId, args.conversationId))
@@ -311,6 +317,7 @@ async function markNeedsHuman(
     update.assigned_agent_id = args.config.handoffAgentId
   }
   await db.from('conversations').update(update).eq('id', args.conversationId)
+  if (prueba) await registrarNotaPrueba(db, args.conversationId, NOTA_TRASPASO)
 }
 
 /**

@@ -17,6 +17,8 @@ import {
 } from '@/lib/whatsapp/recipient'
 import { supabaseAdmin } from './admin-client'
 import { isSocialContact, sendSocialOutbound, SocialSendError } from '@/lib/social/send'
+import { enModoPrueba, esFilaPrueba } from '@/lib/modo-prueba/estado'
+import { runEnModoPrueba } from '@/lib/modo-prueba/servidor'
 
 // ------------------------------------------------------------
 // Automation-side Meta sender.
@@ -129,6 +131,12 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     .maybeSingle()
   if (contactErr || !contact) {
     throw new Error('contact not found for this account')
+  }
+
+  // Conversación del simulador "Probar bot": se guarda sin enviar a Meta
+  // (lib/modo-prueba).
+  if (esFilaPrueba(contact) && !enModoPrueba()) {
+    return runEnModoPrueba({ conversationId: input.conversationId }, () => sendViaMeta(input))
   }
 
   // Instagram / Messenger contact: no templates there (WhatsApp-only);
