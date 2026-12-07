@@ -193,10 +193,16 @@ function useMediaElementRetry(
     scheduleRetry();
   }
 
+  // Loading metadata doesn't reset the attempt count: a file whose header
+  // loads but won't decode would otherwise reload every 2 s forever. Only
+  // real playback (or the user tapping retry) gives back the attempts.
   function onLoaded() {
-    attemptsRef.current = 0;
     setFailed(false);
     setRetrying(false);
+  }
+
+  function onPlaying() {
+    attemptsRef.current = 0;
   }
 
   function retryNow(play: boolean) {
@@ -218,6 +224,7 @@ function useMediaElementRetry(
     retrying,
     onError: scheduleRetry,
     onLoaded,
+    onPlaying,
     onPlayError,
     retryNow,
     setWantPlay,
@@ -330,7 +337,7 @@ export function MediaVideoBubble({
 }) {
   const { downloading, download } = useMediaDownload(message, t);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const { failed, retrying, onError, onLoaded, retryNow } =
+  const { failed, retrying, onError, onLoaded, onPlaying, retryNow } =
     useMediaElementRetry(videoRef, message.media_url);
 
   return (
@@ -341,6 +348,7 @@ export function MediaVideoBubble({
         ref={videoRef}
         src={message.media_url}
         onLoadedMetadata={onLoaded}
+        onPlaying={onPlaying}
         onError={onError}
         controls
         preload="metadata"
@@ -424,6 +432,7 @@ export function MediaAudioBubble({
     retrying,
     onError: onMediaError,
     onLoaded,
+    onPlaying,
     onPlayError,
     retryNow,
     setWantPlay,
@@ -527,6 +536,7 @@ export function MediaAudioBubble({
         }}
         onTimeUpdate={onTimeUpdate}
         onPlay={() => setPlaying(true)}
+        onPlaying={onPlaying}
         onPause={() => setPlaying(false)}
         onEnded={() => {
           setWantPlay(false);
