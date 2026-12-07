@@ -545,6 +545,7 @@
       "pauseAudio": "Pause",
       "playbackSpeed": "Playback speed",
       "audioUnavailable": "Unavailable",
+      "retryMedia": "Retry",
       "imageAlt": "Shared image"
     },
     "mediaViewer": {
