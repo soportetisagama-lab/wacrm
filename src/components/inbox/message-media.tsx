@@ -9,6 +9,7 @@ import {
   Maximize2,
   Pause,
   Play,
+  RotateCw,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -109,6 +110,120 @@ function MediaActionButton({
   );
 }
 
+/** Waits between automatic reloads of an <audio>/<video> that failed. */
+const ELEMENT_RETRY_DELAYS_MS = [2000, 5000, 10000] as const;
+
+/**
+ * Cache-busting suffix for a reload. Only on our own `/api/...` URLs: a
+ * signed or public bucket URL must be requested exactly as issued.
+ */
+function withReloadParam(url: string, n: number): string {
+  if (!url.startsWith("/api/")) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}r=${n}`;
+}
+
+function errorName(error: unknown): string | undefined {
+  if (error && typeof error === "object" && "name" in error) {
+    return String((error as { name: unknown }).name);
+  }
+  return undefined;
+}
+
+/**
+ * Keeps an <audio>/<video> from giving up for good after one hiccup (weak
+ * signal on a phone, or a just-arrived file the proxy is still pulling from
+ * Meta): an error reloads the element up to three times with growing waits,
+ * and only then reports `failed`. `retryNow` starts the cycle over, so a
+ * failed element is never stuck until the page is reloaded.
+ */
+function useMediaElementRetry(
+  ref: React.RefObject<HTMLMediaElement | null>,
+  url: string | null | undefined,
+) {
+  const [failed, setFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const urlRef = useRef(url);
+  const attemptsRef = useRef(0);
+  const reloadsRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Whether a reload should resume playback (the user had asked to play).
+  const wantPlayRef = useRef(false);
+
+  useEffect(() => {
+    urlRef.current = url;
+  }, [url]);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  function reload() {
+    const el = ref.current;
+    const base = urlRef.current;
+    if (!el || !base) return;
+    reloadsRef.current += 1;
+    el.src = withReloadParam(base, reloadsRef.current);
+    el.load();
+    if (wantPlayRef.current) el.play().catch(onPlayError);
+  }
+
+  function scheduleRetry() {
+    if (!urlRef.current || timerRef.current) return;
+    if (attemptsRef.current >= ELEMENT_RETRY_DELAYS_MS.length) {
+      setRetrying(false);
+      setFailed(true);
+      return;
+    }
+    const delay = ELEMENT_RETRY_DELAYS_MS[attemptsRef.current];
+    attemptsRef.current += 1;
+    setRetrying(true);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      reload();
+    }, delay);
+  }
+
+  /** `play()` rejections: interruptions and autoplay blocks aren't failures. */
+  function onPlayError(error: unknown) {
+    const name = errorName(error);
+    if (name === "AbortError" || name === "NotAllowedError") return;
+    scheduleRetry();
+  }
+
+  function onLoaded() {
+    attemptsRef.current = 0;
+    setFailed(false);
+    setRetrying(false);
+  }
+
+  function retryNow(play: boolean) {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    attemptsRef.current = 0;
+    wantPlayRef.current = play;
+    setFailed(false);
+    setRetrying(true);
+    reload();
+  }
+
+  function setWantPlay(value: boolean) {
+    wantPlayRef.current = value;
+  }
+
+  return {
+    failed,
+    retrying,
+    onError: scheduleRetry,
+    onLoaded,
+    onPlayError,
+    retryNow,
+    setWantPlay,
+  };
+}
+
 function MediaPlaceholder({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-40 w-60 items-center justify-center rounded-lg bg-muted">
@@ -127,16 +242,31 @@ export function MediaImageBubble({
   onOpen?: () => void;
   t: Translator;
 }) {
-  const { src, status } = useMediaBlobUrl(message.media_url);
+  const { src, status, retry } = useMediaBlobUrl(message.media_url);
   // The fetch can succeed and the bytes still not be a decodable image.
   const [broken, setBroken] = useState(false);
+  // Remounts the <img> on a manual retry so a public URL is requested again.
+  const [imgKey, setImgKey] = useState(0);
   const { downloading, download } = useMediaDownload(message, t);
 
   if (status === "error" || broken) {
+    // Tappable: a failure (often transient) is never final.
     return (
-      <MediaPlaceholder>
-        <ImageOff className="h-8 w-8 text-muted-foreground" />
-      </MediaPlaceholder>
+      <button
+        type="button"
+        onClick={() => {
+          setBroken(false);
+          setImgKey((k) => k + 1);
+          retry();
+        }}
+        aria-label={t("retryMedia")}
+        title={t("retryMedia")}
+        className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <MediaPlaceholder>
+          <ImageOff className="h-8 w-8 text-muted-foreground" />
+        </MediaPlaceholder>
+      </button>
     );
   }
 
@@ -151,6 +281,7 @@ export function MediaImageBubble({
   const image = (
     // eslint-disable-next-line @next/next/no-img-element
     <img
+      key={imgKey}
       src={src}
       alt={t("imageAlt")}
       loading="lazy"
@@ -198,13 +329,19 @@ export function MediaVideoBubble({
   t: Translator;
 }) {
   const { downloading, download } = useMediaDownload(message, t);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const { failed, retrying, onError, onLoaded, retryNow } =
+    useMediaElementRetry(videoRef, message.media_url);
 
   return (
     <div className="relative w-fit">
       {/* Plain URL, not a blob: the element should stream rather than wait
           for up to 16 MB to land. */}
       <video
+        ref={videoRef}
         src={message.media_url}
+        onLoadedMetadata={onLoaded}
+        onError={onError}
         controls
         preload="metadata"
         className={cn(MEDIA_BOX, "rounded-lg")}
@@ -213,6 +350,14 @@ export function MediaVideoBubble({
           expanding is the only way to watch a clip capped at 15rem wide and
           a touch device gets no hover. */}
       <div className="absolute right-2 top-2 flex gap-1">
+        {(failed || retrying) && (
+          <MediaActionButton
+            icon={RotateCw}
+            label={t("retryMedia")}
+            onClick={() => retryNow(false)}
+            busy={retrying}
+          />
+        )}
         {onOpen && (
           <MediaActionButton
             icon={Maximize2}
@@ -274,12 +419,20 @@ export function MediaAudioBubble({
   const { downloading, download } = useMediaDownload(message, t);
   const outbound = message.sender_type !== "customer";
   const audioRef = useRef<HTMLAudioElement>(null);
+  const {
+    failed,
+    retrying,
+    onError: onMediaError,
+    onLoaded,
+    onPlayError,
+    retryNow,
+    setWantPlay,
+  } = useMediaElementRetry(audioRef, message.media_url);
   const trackRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
   const [current, setCurrent] = useState(0);
   const [rateIndex, setRateIndex] = useState(0);
-  const [failed, setFailed] = useState(false);
   // Chrome reports `Infinity` for Ogg/Opus files without a duration
   // header (our own recordings) until it has seeked to the end once.
   const probingRef = useRef(false);
@@ -295,6 +448,7 @@ export function MediaAudioBubble({
   const onLoadedMetadata = () => {
     const audio = audioRef.current;
     if (!audio) return;
+    onLoaded();
     if (Number.isFinite(audio.duration)) {
       setDuration(audio.duration);
     } else {
@@ -321,15 +475,22 @@ export function MediaAudioBubble({
     const audio = audioRef.current;
     if (!audio) return;
     if (!audio.paused) {
+      setWantPlay(false);
       audio.pause();
       return;
     }
     if (activeVoiceNote && activeVoiceNote !== audio) activeVoiceNote.pause();
     activeVoiceNote = audio;
+    // After the automatic retries ran out, a tap starts them over.
+    if (failed) {
+      retryNow(true);
+      return;
+    }
+    setWantPlay(true);
     try {
       await audio.play();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      onPlayError(error);
     }
   };
 
@@ -368,17 +529,17 @@ export function MediaAudioBubble({
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => {
+          setWantPlay(false);
           setPlaying(false);
           setCurrent(0);
           if (audioRef.current) audioRef.current.currentTime = 0;
         }}
-        onError={() => setFailed(true)}
+        onError={onMediaError}
         className="hidden"
       />
       <button
         type="button"
         onClick={() => void togglePlay()}
-        disabled={failed}
         aria-label={playing ? t("pauseAudio") : t("playAudio")}
         className={cn(
           "flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-sm transition-transform active:scale-95 disabled:opacity-50",
@@ -389,6 +550,8 @@ export function MediaAudioBubble({
       >
         {playing ? (
           <Pause className="h-4 w-4 fill-current" />
+        ) : retrying ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
           <Play className="ml-0.5 h-4 w-4 fill-current" />
         )}
