@@ -1,6 +1,7 @@
 import type { Message } from "@/types";
 import { loadMediaBlob, MediaResponseError } from "./blob-cache";
 import { mediaFilename } from "./filename";
+import { isEmbeddedApp } from "@/lib/mobile-app";
 
 /**
  * Save a chat attachment to the agent's machine.
@@ -19,6 +20,9 @@ import { mediaFilename } from "./filename";
 export async function downloadMediaMessage(message: Message): Promise<void> {
   const url = message.media_url;
   if (!url) throw new Error("This message has no attachment.");
+
+  // The Android wrapper's WebView ignores blob: downloads entirely.
+  if (isEmbeddedApp()) return openMediaInExternalBrowser(message);
 
   let blob: Blob;
   try {
@@ -76,4 +80,47 @@ function clickAnchor(attrs: {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+// ------------------------------------------------------------
+// Android app (Capacitor wrapper)
+// ------------------------------------------------------------
+
+/** The slice of @capacitor/browser the APK registers that we use. */
+interface CapacitorBrowserPlugin {
+  open(options: { url: string }): Promise<void>;
+}
+
+type CapacitorWindow = Window & {
+  Capacitor?: { Plugins?: { Browser?: CapacitorBrowserPlugin } };
+};
+
+/**
+ * Open a chat attachment outside the app's WebView, which has no
+ * DownloadListener (blob: downloads and target=_blank links do nothing
+ * there). The Chrome Custom Tab the Browser plugin opens doesn't share
+ * the WebView's session, so the server first issues a temporary
+ * (~10 min) link that works without one.
+ *
+ * Throws so the caller can toast.
+ */
+export async function openMediaInExternalBrowser(
+  message: Message,
+): Promise<void> {
+  const res = await fetch("/api/whatsapp/media/link", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messageId: message.id }),
+  });
+  if (!res.ok) throw new Error(`Media link failed (${res.status})`);
+  const { url } = (await res.json()) as { url?: unknown };
+  if (typeof url !== "string" || !url) throw new Error("Media link missing.");
+
+  const browser = (window as CapacitorWindow).Capacitor?.Plugins?.Browser;
+  if (browser) {
+    await browser.open({ url });
+    return;
+  }
+  // Older APK without the plugin: let the system pick a browser.
+  if (!window.open(url, "_system")) throw new Error("Could not open link.");
 }

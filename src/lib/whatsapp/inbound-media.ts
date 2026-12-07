@@ -120,6 +120,10 @@ export async function persistInboundMedia(
     mediaId: string
     mimeType: string
     filename?: string | null
+    /** A real photo (not a sticker) — see storeInboundMediaCopy. The
+     *  webhook never sets it (photos go through persistInboundImage);
+     *  the media link route does, when it backfills an old message. */
+    isPhoto?: boolean
   },
 ): Promise<string | null> {
   try {
@@ -141,7 +145,7 @@ export async function persistInboundMedia(
       buffer,
       mimeType: args.mimeType || mediaInfo.mimeType,
       filename: args.filename,
-      isPhoto: false,
+      isPhoto: args.isPhoto ?? false,
     })
   } catch (err) {
     console.error('[inbound media] persist failed:', err instanceof Error ? err.message : err)

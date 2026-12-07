@@ -15,7 +15,11 @@ import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { Message } from "@/types";
-import { downloadMediaMessage } from "@/lib/media/download";
+import {
+  downloadMediaMessage,
+  openMediaInExternalBrowser,
+} from "@/lib/media/download";
+import { isEmbeddedApp } from "@/lib/mobile-app";
 import { useMediaBlobUrl } from "@/hooks/use-media-blob-url";
 
 /**
@@ -484,6 +488,19 @@ export function MediaDocumentBubble({
 }) {
   const { downloading, download } = useMediaDownload(message, t);
   const label = message.filename || message.content_text || t("document");
+  // In the Android app a target=_blank link does nothing (the WebView
+  // has no DownloadListener): open the file in Chrome via a temporary
+  // link instead. A normal browser keeps the plain link.
+  const openInApp = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (!isEmbeddedApp()) return;
+      event.preventDefault();
+      openMediaInExternalBrowser(message).catch(() =>
+        toast.error(t("downloadFailed")),
+      );
+    },
+    [message, t],
+  );
   // Only show the caption separately when we ALSO have a distinct
   // filename — otherwise content_text IS the label already (legacy
   // messages sent before the filename column existed, or an inbound
@@ -500,6 +517,7 @@ export function MediaDocumentBubble({
           href={message.media_url}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={openInApp}
           title={label}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm hover:bg-muted"
         >
