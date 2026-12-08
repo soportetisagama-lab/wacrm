@@ -14,6 +14,7 @@ import { format } from "date-fns";
 import { ReplyQuote } from "./reply-quote";
 import { TemplateMessage } from "./template-message";
 import { LocationBubble } from "./location-bubble";
+import { WhatsAppText } from "./whatsapp-text";
 import { MessageReactions } from "./message-reactions";
 import {
   MediaAudioBubble,
@@ -83,7 +84,7 @@ function MessageContent({
     case "text":
       return (
         <p className="whitespace-pre-wrap break-words text-sm">
-          {message.content_text}
+          <WhatsAppText text={message.content_text} />
         </p>
       );
 
@@ -97,7 +98,7 @@ function MessageContent({
           )}
           {message.content_text && (
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">
-              {message.content_text}
+              <WhatsAppText text={message.content_text} />
             </p>
           )}
         </div>
@@ -113,7 +114,7 @@ function MessageContent({
           )}
           {message.content_text && (
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">
-              {message.content_text}
+              <WhatsAppText text={message.content_text} />
             </p>
           )}
         </div>
@@ -168,14 +169,14 @@ function MessageContent({
               {t("buttonReply")}
             </span>
             <p className="whitespace-pre-wrap break-words text-sm">
-              {message.content_text || t("interactiveReply")}
+              {message.content_text ? <WhatsAppText text={message.content_text} /> : t("interactiveReply")}
             </p>
           </div>
         );
       }
       return (
         <p className="whitespace-pre-wrap break-words text-sm">
-          {message.content_text || t("interactiveReply")}
+          {message.content_text ? <WhatsAppText text={message.content_text} /> : t("interactiveReply")}
         </p>
       );
     }
