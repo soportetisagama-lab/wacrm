@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsAppText } from "./whatsapp-text";
 import { useEffect, useState } from "react";
 import { CornerDownLeft, ExternalLink, LayoutTemplate, Phone, Copy } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -94,7 +95,7 @@ export function TemplateMessage({
         <p className="mt-1 text-sm font-semibold">{tpl.header_content}</p>
       )}
       {message.content_text && (
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm">{message.content_text}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm"><WhatsAppText text={message.content_text} /></p>
       )}
       {tpl?.footer_text && <p className="mt-1 text-[11px] opacity-70">{tpl.footer_text}</p>}
       {buttons.length > 0 && (
