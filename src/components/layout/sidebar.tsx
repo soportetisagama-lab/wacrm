@@ -34,6 +34,7 @@ import {
   X,
   Zap,
   Phone,
+  PhoneCall,
 } from 'lucide-react';
 import { hasMinRole, restrictedRoutesFor, type AccountRole } from '@/lib/auth/roles';
 
@@ -99,6 +100,8 @@ interface NavItem {
    * Purely informational — doesn't affect routing or access.
    */
   beta?: boolean;
+  /** Solo con las llamadas programadas activas (FINDE_LLAMADA=1). */
+  soloLlamadas?: boolean;
   /**
    * Optional sub-items (e.g. Settings sections). Rendered indented,
    * icon-less, prefixed with "›" — the same treeview pattern used by
@@ -133,6 +136,7 @@ const navItems: NavItem[] = [
   { href: '/notifications', labelKey: 'notifications', icon: Bell },
   { href: '/contacts', labelKey: 'contacts', icon: Users },
   { href: '/calls', labelKey: 'calls', icon: Phone },
+  { href: '/llamadas', labelKey: 'llamadasHoy', icon: PhoneCall, soloLlamadas: true },
   // Marketing group: the row itself opens Mensajes; its children are the
   // two reports. Same roles as canViewMarketing (lib/auth/roles).
   {
@@ -176,6 +180,21 @@ export function Sidebar({ open = false, onClose, collapsed = false }: SidebarPro
   const { profile, profileLoading, account, accountRole, signOut, canEditSettings } = useAuth();
   const totalUnread = useTotalUnread();
   const unreadNotifications = useUnreadNotifications();
+  // "Llamadas de hoy" solo aparece con el flujo de fin de semana activo
+  // (FINDE_LLAMADA=1 en el servidor): una consulta al montar el menú.
+  const [llamadasActivas, setLlamadasActivas] = useState(false);
+  useEffect(() => {
+    let cancelado = false;
+    fetch('/api/llamadas', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { activo?: boolean } | null) => {
+        if (!cancelado) setLlamadasActivas(d?.activo === true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, []);
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
   // (the 017 signup trigger seeds it from `full_name`), so showing it
@@ -221,6 +240,7 @@ export function Sidebar({ open = false, onClose, collapsed = false }: SidebarPro
     if (allowed && !allowed.includes(item.href)) {
       return false;
     }
+    if (item.soloLlamadas && !llamadasActivas) return false;
     if (!item.minRole && !item.roles) return true;
     if (profileLoading || !accountRole) return false;
     if (item.roles && !item.roles.includes(accountRole)) return false;

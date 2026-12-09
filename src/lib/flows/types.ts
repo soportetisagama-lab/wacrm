@@ -727,6 +727,8 @@ export interface DispatchInboundResult {
      *  no flow restarted, the handoff stays in place. */
     | "stale_tap_awaiting_advisor"
     | "menu_resent"
+    /** Flujo de fin de semana (lib/finde-llamada): saludo, datos u hora. */
+    | "finde_llamada"
     | "no_match";
   /**
    * Set when a welcome flow just started (and is waiting on its menu)

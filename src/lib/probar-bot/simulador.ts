@@ -10,7 +10,8 @@ import {
   programarDerivacionAuto,
   programarDerivacionExtranjero,
 } from '@/lib/derivacion-auto'
-import { runEnModoPrueba } from '@/lib/modo-prueba/servidor'
+import { registrarNotaPrueba, runEnModoPrueba } from '@/lib/modo-prueba/servidor'
+import { ahoraFindeSimulado } from '@/lib/finde-llamada/horario'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 
 // ============================================================
@@ -345,8 +346,12 @@ export async function procesarEntradaPrueba(
   sesion: SesionPrueba,
   entrada: EntradaPrueba,
   meta: { metaMessageId: string; isFirstInboundMessage: boolean },
+  opciones: { simularFinde?: boolean } = {},
 ): Promise<void> {
-  await runEnModoPrueba({ conversationId: sesion.conversationId }, async () => {
+  // "Simular fin de semana": el flujo de fin de semana (lib/finde-llamada)
+  // toma este instante como "ahora" (sábado 15:00 si hoy no es fin de semana).
+  const findeSimulado = opciones.simularFinde ? ahoraFindeSimulado(new Date()).toISOString() : null
+  await runEnModoPrueba({ conversationId: sesion.conversationId, findeSimulado }, async () => {
     const isInteractive = entrada.kind === 'interactive'
     const texto = entrada.kind === 'text' ? entrada.text : entrada.replyTitle
 
@@ -402,7 +407,16 @@ export async function procesarEntradaPrueba(
       'answer_with_ai' in flowResult && flowResult.answer_with_ai === true
 
     // Derivación automática al escribir: en modo prueba solo deja la nota.
-    if (!esNumeroExtranjero(sesion.phone) && numeroSeDerivara(sesion.phone)) {
+    if (findeSimulado) {
+      // Fin de semana: fuera del horario de derivación, el chat espera en cola.
+      if (numeroSeDerivara(sesion.phone)) {
+        await registrarNotaPrueba(
+          db,
+          sesion.conversationId,
+          'Fuera de horario: el chat quedaría en cola y se derivaría a un asesor el lunes a las 8:00.',
+        )
+      }
+    } else if (!esNumeroExtranjero(sesion.phone) && numeroSeDerivara(sesion.phone)) {
       programarDerivacionAuto(db, sesion.conversationId, { soloSinAsesor: true })
     }
     if (

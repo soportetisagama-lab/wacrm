@@ -15,7 +15,8 @@ import {
  * Simulador "Probar bot" (solo administradores). Ver lib/probar-bot/simulador.ts.
  *
  *   GET    → mensajes y notas de la conversación de prueba del administrador.
- *   POST   → { text } o { reply_id, reply_title }: el "cliente" escribe o toca
+ *   POST   → { text } o { reply_id, reply_title } (+ simular_finde opcional:
+ *            prueba el flujo de fin de semana, lib/finde-llamada): el "cliente" escribe o toca
  *            un botón / fila de lista. Responde al instante; el bot procesa
  *            en segundo plano (con su espera de ráfaga) y el chat lo lee
  *            consultando GET.
@@ -72,7 +73,10 @@ function leerEntrada(body: unknown): EntradaPrueba | null {
 export async function POST(request: Request) {
   try {
     const { accountId, userId } = await requireRole('admin')
-    const entrada = leerEntrada(await request.json().catch(() => null))
+    const body: unknown = await request.json().catch(() => null)
+    const entrada = leerEntrada(body)
+    const simularFinde =
+      typeof body === 'object' && body !== null && (body as Record<string, unknown>).simular_finde === true
     if (!entrada) {
       return NextResponse.json({ error: 'Escribe un mensaje o toca una opción.' }, { status: 400 })
     }
@@ -81,7 +85,7 @@ export async function POST(request: Request) {
     if (!sesion) throw new Error('No se pudo iniciar la prueba.')
     const meta = await guardarEntradaPrueba(db, sesion, entrada)
     after(() =>
-      procesarEntradaPrueba(db, sesion, entrada, meta).catch((err: unknown) =>
+      procesarEntradaPrueba(db, sesion, entrada, meta, { simularFinde }).catch((err: unknown) =>
         console.error('[probar-bot] procesamiento falló:', err),
       ),
     )

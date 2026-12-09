@@ -35,6 +35,7 @@ import { isEmbeddedApp } from "@/lib/mobile-app";
 import { useAuth } from "@/hooks/use-auth";
 import { ConversationTagsDialog } from "./conversation-tags-dialog";
 import { withoutBroadcastTags } from "@/lib/tags/broadcast-tags";
+import { useLlamadasHoy } from "@/hooks/use-llamadas-hoy";
 
 /** Chats shown first on the initial load, before the full list. */
 const RECENT_FIRST = 100;
@@ -137,6 +138,16 @@ export function ConversationList({
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   const { user, isAgent } = useAuth();
+  // Etiqueta "📞 Llamar 10:00" (flujo de fin de semana, lib/finde-llamada):
+  // llamadas de hoy aún sin hacer. Sin FINDE_LLAMADA no consulta más.
+  const { llamadas: llamadasHoy } = useLlamadasHoy();
+  const llamadaPorConversacion = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const l of llamadasHoy) {
+      if (l.estado !== "llamado") m.set(l.conversation_id, l.hora);
+    }
+    return m;
+  }, [llamadasHoy]);
 
   const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
@@ -937,6 +948,7 @@ export function ConversationList({
                     ? (conv.contact?.tags ?? NO_TAGS)
                     : NO_TAGS
                 }
+                llamadaHora={llamadaPorConversacion.get(conv.id) ?? null}
               />
             ))}
           </div>
@@ -961,6 +973,8 @@ interface ConversationItemProps {
   assignedAgentName: string | null;
   /** Shown where the assignee badge would be — an Asesor's own rows. */
   badgeTags: Tag[];
+  /** Llamada pendiente de hoy (flujo de fin de semana): "10:00". */
+  llamadaHora: string | null;
 }
 
 /** Memoised: on a realtime update only the touched row re-renders, not
@@ -975,6 +989,7 @@ const ConversationItem = memo(function ConversationItem({
   onTogglePin,
   assignedAgentName,
   badgeTags,
+  llamadaHora,
 }: ConversationItemProps) {
   const contact = conversation.contact;
   const displayName =
@@ -1185,8 +1200,16 @@ const ConversationItem = memo(function ConversationItem({
             below the message: next to the name they squeezed it out and
             got cut to "Derivado de Sa…". Here each shows in full. The
             assignee badge is tinted with the line's own --primary. */}
-        {(assignedAgentName || badgeTags.length > 0 || conversation.status === "pending") && (
+        {(assignedAgentName || badgeTags.length > 0 || conversation.status === "pending" || llamadaHora) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {llamadaHora && (
+              <span
+                className="inline-flex items-center rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground"
+                title="Llamada programada por el cliente el fin de semana"
+              >
+                📞 Llamar {llamadaHora}
+              </span>
+            )}
             {assignedAgentName && (
               <span className="inline-flex items-center rounded-full bg-primary/20 px-2 py-0.5 text-[10px] font-semibold text-foreground">
                 {assignedAgentName}

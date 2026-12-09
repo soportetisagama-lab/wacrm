@@ -26,6 +26,7 @@ import { runColaDerivacionSiToca } from '@/lib/derivacion-auto'
 import { runAperturaCierreSiToca } from '@/lib/xlr8/apertura-cierre'
 import { plantillaAntesDeDerivar, runReaperturaSiToca } from '@/lib/derivacion-reapertura'
 import { asesorReal } from '@/lib/conversations/perfil-sin-numero'
+import { runLlamadasSiToca } from '@/lib/finde-llamada/llamadas'
 
 /** xlr8 status → tag sync rides on this cron, at most every 5 min. */
 const XLR8_SYNC_EVERY_MS = 5 * 60_000
@@ -145,6 +146,11 @@ async function runFlowsCron(): Promise<Response> {
   // chats en cola con la ventana de 24 h cerrada (lib/derivacion-reapertura.ts).
   // Apagada sin REAPERTURA_PLANTILLA=1. Fire-and-forget; never throws.
   void runReaperturaSiToca(admin, now)
+
+  // Llamadas programadas del fin de semana (lib/finde-llamada): aviso al
+  // asesor a la hora y escalado a los líderes a los 15 min. Apagado sin
+  // FINDE_LLAMADA=1. Fire-and-forget; never throws.
+  void runLlamadasSiToca(admin, now)
 
   // Pull all currently-active runs along with their parent flow's
   // fallback_policy and the contact's nudge opt-out flag. Both are

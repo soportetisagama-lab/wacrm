@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Bot, FlaskConical, List, Loader2, RotateCcw, Send, Sparkles } from 'lucide-react';
+import { Bot, CalendarClock, FlaskConical, List, Loader2, RotateCcw, Send, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
   DialogContent,
@@ -42,6 +43,8 @@ const POLL_RAPIDO_MS = 1500;
 const POLL_LENTO_MS = 5000;
 /** Tiempo máximo de espera "rápida" tras enviar (ráfaga de la IA + modelo). */
 const ESPERA_MAX_MS = 45_000;
+/** Preferencia "Simular fin de semana" (solo en este navegador). */
+const CLAVE_SIMULAR_FINDE = 'wacrm:probar-bot:simular-finde';
 
 function hora(iso: string): string {
   try {
@@ -61,6 +64,9 @@ export function ProbarBotChat() {
   const [confirmarReinicio, setConfirmarReinicio] = useState(false);
   const [reiniciando, setReiniciando] = useState(false);
   const [lista, setLista] = useState<MensajePrueba | null>(null);
+  // "Simular fin de semana": activa el flujo de fin de semana (saludo
+  // corto, datos y hora de la llamada del lunes) solo en esta prueba.
+  const [simularFinde, setSimularFinde] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const ultimoConteo = useRef(0);
 
@@ -86,6 +92,26 @@ export function ProbarBotChat() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        setSimularFinde(localStorage.getItem(CLAVE_SIMULAR_FINDE) === '1');
+      } catch {
+        // Sin localStorage: queda apagado.
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  const cambiarSimularFinde = (v: boolean) => {
+    setSimularFinde(v);
+    try {
+      localStorage.setItem(CLAVE_SIMULAR_FINDE, v ? '1' : '0');
+    } catch {
+      // Solo es una preferencia local.
+    }
+  };
 
   useEffect(() => {
     const rapido = esperandoDesde !== null && Date.now() - esperandoDesde < ESPERA_MAX_MS;
@@ -132,7 +158,7 @@ export function ProbarBotChat() {
         const res = await fetch('/api/probar-bot', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, simular_finde: simularFinde }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -151,7 +177,7 @@ export function ProbarBotChat() {
         setEnviando(false);
       }
     },
-    [cargar, enviando],
+    [cargar, enviando, simularFinde],
   );
 
   const enviarTexto = () => {
@@ -201,15 +227,36 @@ export function ProbarBotChat() {
             </p>
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setConfirmarReinicio(true)}
-          disabled={reiniciando}
-        >
-          <RotateCcw className="mr-1.5 h-4 w-4" /> Reiniciar
-        </Button>
+        <div className="flex shrink-0 items-center gap-3">
+          <label
+            className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+            title="Prueba el flujo de sábado 12:30 a lunes 8:00 (saludo corto, datos y hora de la llamada) como si fuera sábado 15:00. Solo en esta prueba."
+          >
+            <Switch
+              checked={simularFinde}
+              onCheckedChange={(v) => cambiarSimularFinde(!!v)}
+              aria-label="Simular fin de semana"
+            />
+            <span className="hidden sm:inline">Simular fin de semana</span>
+            <CalendarClock className="h-4 w-4 sm:hidden" />
+          </label>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirmarReinicio(true)}
+            disabled={reiniciando}
+          >
+            <RotateCcw className="mr-1.5 h-4 w-4" /> Reiniciar
+          </Button>
+        </div>
       </div>
+
+      {simularFinde && (
+        <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-300">
+          Simulando fin de semana (sábado 15:00): el bot envía el saludo corto, pide los datos y la hora para
+          llamar el lunes. Reinicia la prueba para verlo desde el saludo.
+        </div>
+      )}
 
       {faltaMigracion && (
         <div className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">

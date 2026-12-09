@@ -12,6 +12,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { AssignedMessageNotifier } from "@/components/presence/assigned-message-notifier";
 import { PendingRepliesReminder } from "@/components/presence/pending-replies-reminder";
+import { AvisosLlamadas } from "@/components/llamadas/avisos-llamadas";
 import { IncomingCallManager } from "@/components/calls/incoming-call-manager";
 import { TotalUnreadProvider } from "@/hooks/use-total-unread";
 import { RealtimeHubProvider } from "@/hooks/use-realtime-hub";
@@ -155,6 +156,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           <PresenceHeartbeat />
           <AssignedMessageNotifier />
           <PendingRepliesReminder />
+          <AvisosLlamadas />
           <IncomingCallManager />
           <Sidebar
             open={sidebarOpen}

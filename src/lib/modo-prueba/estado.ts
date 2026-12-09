@@ -17,6 +17,12 @@
 export interface ContextoPrueba {
   /** Conversación de prueba que se está simulando (para las notas). */
   conversationId: string | null
+  /**
+   * "Simular fin de semana" del simulador: instante (ISO) que el flujo de
+   * fin de semana (lib/finde-llamada) toma como "ahora". Null/ausente =
+   * se usa la hora real y el interruptor FINDE_LLAMADA.
+   */
+  findeSimulado?: string | null
 }
 
 interface AlsLike {

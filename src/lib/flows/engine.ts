@@ -87,6 +87,7 @@ import { attentionFields } from "@/lib/conversations/attention";
 import { canAssignAgentToConversation } from "@/lib/conversations/assignee-guard";
 import { asesorReal } from "@/lib/conversations/perfil-sin-numero";
 import { conservarNotasDerivacion, programarDerivacionAuto } from "@/lib/derivacion-auto";
+import { iniciarFindeSiToca, responderFindeSiToca } from "@/lib/finde-llamada/bot";
 import {
   type CollectAiNodeConfig,
   type CollectInputNodeConfig,
@@ -3676,6 +3677,11 @@ export async function dispatchInboundToFlows(
     if (!isConversationBotEligible(conversationGate)) {
       return { consumed: false, outcome: "no_match" };
     }
+    // Flujo de fin de semana en curso (lib/finde-llamada): la respuesta
+    // del cliente con sus datos o la hora para llamarlo. Solo con
+    // FINDE_LLAMADA=1 o "Simular fin de semana" en Probar bot.
+    const finde = await responderFindeSiToca(db, input);
+    if (finde) return finde;
     // A handoff on hold for the customer's number (lib/ai/awaiting-phone.ts):
     // no welcome, menu or new flow — the general assistant asks again.
     if (parseAwaitingPhone(conversationGate?.ai_handoff_summary)) {
@@ -3871,6 +3877,15 @@ export async function dispatchInboundToFlows(
     );
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: "no_match" };
+    }
+    // Sábado 12:30 → lunes 08:00: en vez de la bienvenida con menú, el
+    // saludo corto del flujo de fin de semana (lib/finde-llamada).
+    if (
+      flow.trigger_type === "first_inbound_message" ||
+      flow.trigger_type === "returning_message"
+    ) {
+      const finde = await iniciarFindeSiToca(db, input);
+      if (finde) return finde;
     }
     const nodes = await loadAllNodes(db, flow.id);
     const started = await startNewRun(db, flow, input, nodes);
