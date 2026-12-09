@@ -1,5 +1,6 @@
 import { supabaseAdmin } from './admin-client'
 import { startFlowRunAtNode } from './engine'
+import { findeEnCurso } from '@/lib/finde-llamada/bot'
 
 /**
  * Peru-vs-foreign welcome gate, other half — shared by WhatsApp (a
@@ -26,6 +27,10 @@ export async function restartWelcomeAfterPhoneKnown(
   startedVia: Record<string, unknown> = { reason: 'bsuid_phone_promoted' },
 ): Promise<boolean> {
   const db = supabaseAdmin()
+  // Flujo de fin de semana en curso (lib/finde-llamada): el número llegó
+  // mientras el flujo lo esperaba; el flujo sigue (pregunta la hora) en vez
+  // de reiniciar la bienvenida con menú.
+  if (await findeEnCurso(db, accountId, contactId)) return false
   const { data: flow, error } = await db
     .from('flows')
     .select('id, entry_node_id')

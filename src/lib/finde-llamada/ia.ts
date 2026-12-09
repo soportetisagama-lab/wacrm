@@ -5,6 +5,7 @@ import { logAiUsage } from '@/lib/ai/usage'
 import { UNTRUSTED_CUSTOMER_CONTENT_GUARD } from '@/lib/ai/defaults'
 import { datosDe, extraerDatosSinIa, unirDatos, type DatosFinde } from './datos'
 import type { HoraInterpretada } from './horario'
+import type { ContentBlock } from '@/lib/ai/types'
 
 // ============================================================
 // Flujo de fin de semana: IA para extraer datos e interpretar la hora.
@@ -72,6 +73,8 @@ export async function extraerDatosFinde(
   accountId: string,
   conversationId: string,
   texto: string,
+  /** Foto del cliente (visión activada): cuenta como interés en un producto. */
+  imagen: ContentBlock | null = null,
 ): Promise<DatosFinde> {
   const respaldo = extraerDatosSinIa(texto)
   const config = await configOpenAi(db, accountId)
@@ -84,10 +87,19 @@ export async function extraerDatosFinde(
         'Un cliente escribió por WhatsApp a SAGAMA Retail (equipos y mobiliario para negocios) fuera del horario de atención. ' +
           'Extrae solo los datos que el cliente dice explícitamente: su nombre, si busca un producto o un proyecto (y cuál), ' +
           'su rubro y si es de Lima o de provincia. No inventes nada: lo que no dijo va en null. ' +
+          'Si el cliente envía la foto de un producto, cuenta como interés en un producto: tipo = "producto" y detalle = ' +
+          'el producto que se ve, en pocas palabras. ' +
           'No respondas al cliente ni menciones precios.',
         UNTRUSTED_CUSTOMER_CONTENT_GUARD,
       ].join('\n\n'),
-      messages: [{ role: 'user', content: texto.slice(0, 2000) }],
+      messages: [
+        {
+          role: 'user',
+          content: imagen
+            ? [{ type: 'text', text: texto.slice(0, 2000) || '(El cliente envió una foto sin texto.)' }, imagen]
+            : texto.slice(0, 2000),
+        },
+      ],
       timeoutMs: TIMEOUT_MS,
       schema: SCHEMA_DATOS as unknown as Record<string, unknown>,
       toolName: 'extraer_datos_cliente',

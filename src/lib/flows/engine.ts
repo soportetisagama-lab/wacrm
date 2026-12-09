@@ -60,7 +60,7 @@ import type { ExtractionField } from "@/lib/ai/schema";
 import { logAiUsage } from "@/lib/ai/usage";
 import { loadCustomerMemory } from "@/lib/ai/learning/memory";
 import { loadLearnedRules } from "@/lib/ai/learning/rules";
-import { handoffClosingText, runAutoReplyForPendingBurst } from "@/lib/ai/auto-reply";
+import { handoffClosingText, runAutoReplyForPendingBurst, saveHeldPhone } from "@/lib/ai/auto-reply";
 import { writeHandoffBrief } from "@/lib/ai/handoff-brief";
 import {
   askPhoneBeforeHandoff,
@@ -87,7 +87,13 @@ import { attentionFields } from "@/lib/conversations/attention";
 import { canAssignAgentToConversation } from "@/lib/conversations/assignee-guard";
 import { asesorReal } from "@/lib/conversations/perfil-sin-numero";
 import { conservarNotasDerivacion, programarDerivacionAuto } from "@/lib/derivacion-auto";
-import { iniciarFindeSiToca, responderFindeSiToca } from "@/lib/finde-llamada/bot";
+import {
+  iniciarFindeSiToca,
+  responderFindeSiToca,
+  type AvisoPeru,
+  type FindeDeps,
+} from "@/lib/finde-llamada/bot";
+import { clasificadorOpenAi, verificadorPeruOpenAi } from "@/lib/derivacion-clasificar";
 import {
   type CollectAiNodeConfig,
   type CollectInputNodeConfig,
@@ -1879,6 +1885,84 @@ async function handOffFromCollectAi(
     isDuplicate ? `collect_ai_${reason}_duplicate` : `collect_ai_${reason}`,
   );
   return { outcome: "handed_off" };
+}
+
+/**
+ * Lo que el flujo de fin de semana (lib/finde-llamada/bot.ts) usa del
+ * motor para tratar un caso ATC, un extranjero o un contacto sin celular
+ * igual que el resto del bot.
+ */
+function findeDeps(db: AdminClient, input: DispatchInboundInput): FindeDeps {
+  return {
+    clasificar: clasificadorOpenAi(db),
+    verificarPeru: verificadorPeruOpenAi(db),
+    avisoPeru: () => findeAvisoPeru(db, input.accountId),
+    noCliente: () => findeNoCliente(db, input),
+    fueraDePeru: async (phone) => {
+      // Import diferido: lib/extranjero-fuera-peru importa este módulo.
+      const { despedirFueraDePeru } = await import("@/lib/extranjero-fuera-peru");
+      await despedirFueraDePeru(db, { ...input, phone });
+    },
+    guardarCelular: (phone) => saveHeldPhone(db, input.accountId, input.contactId, phone),
+  };
+}
+
+/** Aviso "solo atendemos Perú" (isPeruNoticeNode) de la bienvenida activa, o null. */
+async function findeAvisoPeru(db: AdminClient, accountId: string): Promise<AvisoPeru | null> {
+  try {
+    const { data: flows } = await db
+      .from("flows")
+      .select("id")
+      .eq("account_id", accountId)
+      .eq("status", "active")
+      .in("trigger_type", ["first_inbound_message", "returning_message"])
+      .order("created_at", { ascending: true });
+    for (const flow of (flows ?? []) as { id: string }[]) {
+      const nodes = await loadAllNodes(db, flow.id);
+      for (const node of nodes.values()) {
+        if (!isPeruNoticeNode(node)) continue;
+        const cfg = node.config as unknown as SendButtonsNodeConfig;
+        const boton = cfg.buttons[0];
+        return {
+          texto: cfg.text,
+          ...(cfg.header_text ? { header: cfg.header_text } : {}),
+          ...(cfg.footer_text ? { footer: cfg.footer_text } : {}),
+          boton: { reply_id: boton.reply_id, title: boton.title },
+        };
+      }
+    }
+  } catch (err) {
+    console.error("[finde-llamada] aviso de Perú no encontrado:", err);
+  }
+  return null;
+}
+
+/**
+ * Fin de semana, cliente que no es cliente (trabajo, spam, proveedor, otro
+ * tema): lo mismo que collect_ai con not_lead (handOffNotLeadFromCollectAi)
+ * — la línea de cortesía y el traspaso; la derivación (en cola hasta el
+ * lunes) lo clasifica y lo manda a ATC.
+ */
+async function findeNoCliente(db: AdminClient, input: DispatchInboundInput): Promise<void> {
+  if (!(await wasHandedOffRecently(db, input.conversationId))) {
+    try {
+      await engineSendText({
+        accountId: input.accountId,
+        userId: input.userId,
+        conversationId: input.conversationId,
+        contactId: input.contactId,
+        text: COLLECT_AI_NOT_LEAD_TEXT,
+        aiGenerated: false,
+      });
+    } catch (err) {
+      console.error("[finde-llamada] no se pudo enviar la línea de cortesía:", err);
+    }
+  }
+  await markConversationPendingHandoff(
+    db,
+    input.conversationId,
+    `🤖 El asistente derivó la conversación. Motivo: ${collectAiHandoffReasonText("not_lead", [], {})}`,
+  );
 }
 
 /** Courtesy line when the model flagged `not_lead` without a reply. */
@@ -3680,7 +3764,7 @@ export async function dispatchInboundToFlows(
     // Flujo de fin de semana en curso (lib/finde-llamada): la respuesta
     // del cliente con sus datos o la hora para llamarlo. Solo con
     // FINDE_LLAMADA=1 o "Simular fin de semana" en Probar bot.
-    const finde = await responderFindeSiToca(db, input);
+    const finde = await responderFindeSiToca(db, input, findeDeps(db, input));
     if (finde) return finde;
     // A handoff on hold for the customer's number (lib/ai/awaiting-phone.ts):
     // no welcome, menu or new flow — the general assistant asks again.
@@ -3884,7 +3968,7 @@ export async function dispatchInboundToFlows(
       flow.trigger_type === "first_inbound_message" ||
       flow.trigger_type === "returning_message"
     ) {
-      const finde = await iniciarFindeSiToca(db, input);
+      const finde = await iniciarFindeSiToca(db, input, findeDeps(db, input));
       if (finde) return finde;
     }
     const nodes = await loadAllNodes(db, flow.id);

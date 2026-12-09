@@ -577,7 +577,7 @@ async function handOffWithoutAi(
  * only when no other contact of the account already has it (same guard
  * as the webhook's typed-number promotion). False when it wasn't stored.
  */
-async function saveHeldPhone(
+export async function saveHeldPhone(
   db: ReturnType<typeof supabaseAdmin>,
   accountId: string,
   contactId: string,

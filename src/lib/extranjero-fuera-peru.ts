@@ -91,42 +91,74 @@ export async function routeExtranjeroFueraDePeru(input: RutaFueraDePeruInput): P
     }
 
     await endPeruNoticeRun(runId)
-    try {
-      await engineSendText({
-        accountId: input.accountId,
-        userId: input.userId,
-        conversationId: input.conversationId,
-        contactId: input.contactId,
-        text: DESPEDIDA_EXTRANJERO_FUERA_PERU,
-        aiGenerated: false,
-      })
-    } catch (err) {
-      console.error(LOG, 'no se pudo enviar la despedida:', err instanceof Error ? err.message : err, {
-        conversationId: input.conversationId,
-      })
-    }
-    const resumen = (conv.ai_handoff_summary ?? '').trim()
-    const { error } = await db
-      .from('conversations')
-      .update({
-        ...attentionFields(conv.unread_count),
-        status: 'pending',
-        ai_autoreply_disabled: true,
-        ai_handoff_summary: resumen.includes(NOTA_EXTRANJERO_FUERA_PERU)
-          ? resumen
-          : resumen
-            ? `${resumen}\n${NOTA_EXTRANJERO_FUERA_PERU}`
-            : NOTA_EXTRANJERO_FUERA_PERU,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', input.conversationId)
-    if (error) console.error(LOG, 'no se pudo pausar el bot:', error.message, { conversationId: input.conversationId })
-    console.log(LOG, 'despedida enviada y bot en pausa', { conversationId: input.conversationId })
-
-    if (numeroSeDerivara(input.phone)) programarDerivacionExtranjeroFueraDePeru(db, input.conversationId)
+    await despedirFueraDePeru(db, input, conv)
     return 'despedida'
   } catch (err) {
     console.error(LOG, err instanceof Error ? err.message : err, { conversationId: input.conversationId })
     return null
   }
+}
+
+export interface DespedidaFueraDePeruInput {
+  accountId: string
+  userId: string
+  conversationId: string
+  contactId: string
+  phone: string | null | undefined
+}
+
+/**
+ * Despedida única, bot en pausa en el chat y derivación como lead ATC.
+ * La usa routeExtranjeroFueraDePeru y el flujo de fin de semana
+ * (lib/finde-llamada) cuando el extranjero dice que no está en Perú.
+ * `conv` evita releer la conversación si el llamador ya la tiene.
+ */
+export async function despedirFueraDePeru(
+  db: SupabaseClient,
+  input: DespedidaFueraDePeruInput,
+  conv?: { ai_handoff_summary?: string | null; unread_count?: number | null } | null,
+): Promise<void> {
+  let actual = conv
+  if (!actual) {
+    const { data } = await db
+      .from('conversations')
+      .select('ai_handoff_summary, unread_count')
+      .eq('id', input.conversationId)
+      .maybeSingle()
+    actual = (data as { ai_handoff_summary?: string | null; unread_count?: number | null } | null) ?? {}
+  }
+  try {
+    await engineSendText({
+      accountId: input.accountId,
+      userId: input.userId,
+      conversationId: input.conversationId,
+      contactId: input.contactId,
+      text: DESPEDIDA_EXTRANJERO_FUERA_PERU,
+      aiGenerated: false,
+    })
+  } catch (err) {
+    console.error(LOG, 'no se pudo enviar la despedida:', err instanceof Error ? err.message : err, {
+      conversationId: input.conversationId,
+    })
+  }
+  const resumen = (actual.ai_handoff_summary ?? '').trim()
+  const { error } = await db
+    .from('conversations')
+    .update({
+      ...attentionFields(actual.unread_count),
+      status: 'pending',
+      ai_autoreply_disabled: true,
+      ai_handoff_summary: resumen.includes(NOTA_EXTRANJERO_FUERA_PERU)
+        ? resumen
+        : resumen
+          ? `${resumen}
+${NOTA_EXTRANJERO_FUERA_PERU}`
+          : NOTA_EXTRANJERO_FUERA_PERU,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', input.conversationId)
+  if (error) console.error(LOG, 'no se pudo pausar el bot:', error.message, { conversationId: input.conversationId })
+  console.log(LOG, 'despedida enviada y bot en pausa', { conversationId: input.conversationId })
+
+  if (numeroSeDerivara(input.phone)) programarDerivacionExtranjeroFueraDePeru(db, input.conversationId)
 }
