@@ -12,6 +12,8 @@ import {
 } from '@/lib/derivacion-auto'
 import { registrarNotaPrueba, runEnModoPrueba } from '@/lib/modo-prueba/servidor'
 import { ahoraFindeSimulado } from '@/lib/finde-llamada/horario'
+import { motivoAtcFinde } from '@/lib/finde-llamada/bot'
+import { MOTIVO_ATC_TEXTO, type MotivoAtc } from '@/lib/derivacion-clasificar'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 
 // ============================================================
@@ -335,6 +337,17 @@ export async function guardarEntradaPrueba(
 }
 
 /**
+ * Nota del simulador con "Simular fin de semana": a dónde iría el chat el
+ * lunes a las 8:00. Un caso ATC (trabajo, spam, proveedor…) va a ATC, no
+ * a un asesor. Solo texto de prueba: el WhatsApp real no cambia.
+ */
+export function notaColaFinde(atc: MotivoAtc | null): string {
+  return atc
+    ? `Fuera de horario: el chat quedaría en cola y el lunes a las 8:00 iría a ATC (${MOTIVO_ATC_TEXTO[atc]}), no a un asesor.`
+    : 'Fuera de horario: el chat quedaría en cola y se derivaría a un asesor el lunes a las 8:00.'
+}
+
+/**
  * Procesa el mensaje con el motor real, en el mismo orden que el webhook
  * de WhatsApp (extranjero fuera de Perú → despedida por "gracias" →
  * flujos → derivación automática → IA), todo dentro del modo prueba.
@@ -410,11 +423,8 @@ export async function procesarEntradaPrueba(
     if (findeSimulado) {
       // Fin de semana: fuera del horario de derivación, el chat espera en cola.
       if (numeroSeDerivara(sesion.phone)) {
-        await registrarNotaPrueba(
-          db,
-          sesion.conversationId,
-          'Fuera de horario: el chat quedaría en cola y se derivaría a un asesor el lunes a las 8:00.',
-        )
+        const atc = await motivoAtcFinde(db, sesion.accountId, sesion.contactId)
+        await registrarNotaPrueba(db, sesion.conversationId, notaColaFinde(atc))
       }
     } else if (!esNumeroExtranjero(sesion.phone) && numeroSeDerivara(sesion.phone)) {
       programarDerivacionAuto(db, sesion.conversationId, { soloSinAsesor: true })

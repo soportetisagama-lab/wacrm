@@ -926,8 +926,11 @@ export async function findEntryFlowWithContext(
   conversationId: string,
   message: ParsedInbound,
   isFirstInbound: boolean,
-): Promise<{ flow: FlowRow | null; answerWithAi: boolean }> {
+): Promise<{ flow: FlowRow | null; answerWithAi: boolean; notLead?: true }> {
   const none = { flow: null, answerWithAi: false };
+  // No welcome because the opening message is not from a potential
+  // customer: the caller (fin de semana) needs to know why there is no flow.
+  const notLeadNone = { flow: null, answerWithAi: false, notLead: true as const };
   // Only text messages can match an entry trigger. Interactive replies
   // are responses to existing prompts; they never start a new flow.
   if (message.kind !== "text") return none;
@@ -1000,7 +1003,7 @@ export async function findEntryFlowWithContext(
       }
       // Not a potential customer (job seeker, supplier, alliance): no
       // welcome menu — the assistant replies with its polite line.
-      if (firstInboundContext.notLead) return none;
+      if (firstInboundContext.notLead) return notLeadNone;
       if (firstInboundContext.hasContext) {
         welcomeWithQuestion = flow;
         continue;
@@ -1046,7 +1049,7 @@ export async function findEntryFlowWithContext(
           message.text,
         );
       }
-      if (firstInboundContext.notLead) return none;
+      if (firstInboundContext.notLead) return notLeadNone;
       return { flow, answerWithAi: firstInboundContext.hasContext };
     }
     // 'manual' triggers do not auto-start from inbound messages.
@@ -3952,7 +3955,7 @@ export async function dispatchInboundToFlows(
 
     // No active run, conversation not human-owned → look for a flow
     // whose entry trigger matches.
-    const { flow, answerWithAi } = await findEntryFlowWithContext(
+    const { flow, answerWithAi, notLead } = await findEntryFlowWithContext(
       db,
       input.accountId,
       input.conversationId,
@@ -3960,6 +3963,14 @@ export async function dispatchInboundToFlows(
       input.isFirstInboundMessage,
     );
     if (!flow || !flow.entry_node_id) {
+      // Fin de semana y el primer mensaje ya no es de un cliente (busca
+      // trabajo, proveedor…): el flujo de fin de semana lo clasifica y
+      // responde con la línea de cortesía (lib/finde-llamada). Si no lo
+      // confirma, responde la IA general, igual que entre semana.
+      if (notLead) {
+        const finde = await iniciarFindeSiToca(db, input, findeDeps(db, input), { noCliente: true });
+        if (finde) return finde;
+      }
       return { consumed: false, outcome: "no_match" };
     }
     // Sábado 12:30 → lunes 08:00: en vez de la bienvenida con menú, el

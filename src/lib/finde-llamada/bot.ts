@@ -257,6 +257,20 @@ export async function findeEnCurso(db: Db, accountId: string, contactId: string)
   }
 }
 
+/**
+ * Motivo ATC con el que salió del flujo de fin de semana este contacto, o
+ * null. Lo usa el simulador para no anunciar "asesor el lunes" a un caso ATC.
+ */
+export async function motivoAtcFinde(db: Db, accountId: string, contactId: string): Promise<MotivoAtc | null> {
+  try {
+    const estado = await cargarEstado(db, accountId, contactId)
+    if (!estadoVigente(estado, ahoraFinde() ?? new Date())) return null
+    return estado.etapa === 'listo' ? estado.atc : null
+  } catch {
+    return null
+  }
+}
+
 async function guardarEstado(
   db: Db,
   accountId: string,
@@ -382,11 +396,18 @@ async function salirSiEsAtc(
  * cuando el flujo de fin de semana está activo. Devuelve null si no toca
  * (el motor sigue con la bienvenida normal). Si el flujo ya se hizo este
  * fin de semana, no repite el saludo ni muestra el menú: la IA responde.
+ *
+ * `noCliente`: el clasificador del primer mensaje (lib/ai/classify-first-inbound)
+ * ya dijo que no es un posible cliente ("quiero un trabajo") y el motor no
+ * eligió bienvenida. Entonces solo se sale como caso ATC (línea de
+ * cortesía y nota "Detectado como …"); si el clasificador de la derivación
+ * no lo confirma, null: responde la IA general, igual que entre semana.
  */
 export async function iniciarFindeSiToca(
   db: Db,
   input: DispatchInboundInput,
   deps?: FindeDeps,
+  opciones: { noCliente?: boolean } = {},
 ): Promise<DispatchInboundResult | null> {
   const ahora = ahoraFinde()
   if (!ahora || input.message.kind !== 'text') return null
@@ -403,6 +424,7 @@ export async function iniciarFindeSiToca(
   if (deps && contacto && contenido.texto && (await salirSiEsAtc(db, input, deps, estado, contacto))) {
     return CONSUMIDO
   }
+  if (opciones.noCliente) return null
 
   const texto = contenido.texto
   if (texto.length >= 8 || contenido.imagen) {

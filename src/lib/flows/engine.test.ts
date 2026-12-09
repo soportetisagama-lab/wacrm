@@ -19,6 +19,12 @@ vi.mock("./meta-send", () => ({
   engineSendMedia: vi.fn(),
 }));
 
+// Fin de semana: iniciarFindeSiToca observable (por defecto, la real).
+vi.mock("@/lib/finde-llamada/bot", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/finde-llamada/bot")>();
+  return { ...real, iniciarFindeSiToca: vi.fn(real.iniciarFindeSiToca) };
+});
+
 // Only the hand-off of a pending burst to the general assistant is
 // replaced (asserted directly); handoffClosingText & co. stay real.
 vi.mock("@/lib/ai/auto-reply", async (importOriginal) => ({
@@ -73,6 +79,7 @@ import { buildConversationContext } from "@/lib/ai/context";
 import { transcribeInboundAudio } from "@/lib/ai/inbound-audio";
 import { writeHandoffBrief } from "@/lib/ai/handoff-brief";
 import { classifyFirstInboundContext } from "@/lib/ai/classify-first-inbound";
+import { iniciarFindeSiToca } from "@/lib/finde-llamada/bot";
 import {
   engineSendText,
   engineSendMedia,
@@ -4816,5 +4823,69 @@ describe("collect_ai: tope de preguntas", () => {
         maxTurns: 3,
       }),
     ).toEqual({ kind: "handoff", reason: "max_turns_exhausted" });
+  });
+});
+
+// ============================================================
+// Fin de semana: primer mensaje que ya no es de un cliente
+// ("quiero un trabajo"). Antes el motor devolvía no_match sin pasar por
+// el flujo de fin de semana: ni línea de cortesía ni nota "Detectado como".
+// ============================================================
+
+describe("dispatchInboundToFlows — fin de semana, primer mensaje no cliente", () => {
+  it("findEntryFlowWithContext avisa notLead cuando no hay bienvenida por no ser cliente", async () => {
+    vi.mocked(classifyFirstInboundContext).mockResolvedValue({
+      hasContext: true,
+      notLead: true,
+      reason: "job seeker (regex backstop)",
+    });
+    const db = makeFlowsFakeDb([FAQ_BOT_FLOW]);
+    const result = await findEntryFlowWithContext(db, "acct-1", "conv-1", textMessage("quiero un trabajo"), true);
+    expect(result.flow).toBeNull();
+    expect(result.notLead).toBe(true);
+  });
+
+  it("pasa el mensaje al flujo de fin de semana como no cliente (sale como caso ATC)", async () => {
+    vi.mocked(classifyFirstInboundContext).mockResolvedValue({
+      hasContext: true,
+      notLead: true,
+      reason: "job seeker (regex backstop)",
+    });
+    vi.mocked(iniciarFindeSiToca).mockResolvedValueOnce({ consumed: true, outcome: "finde_llamada" });
+    const { db, flowRunInserts } = makeReentryOverrideFakeDb({
+      conversationGate: { assigned_agent_id: null },
+      flows: [FAQ_FLOW_ENDING_IMMEDIATELY],
+      flowNodes: [END_NODE],
+    });
+    adminDbHolder.current = db;
+
+    const result = await dispatchInboundToFlows({ ...reentryInput("quiero un trabajo"), isFirstInboundMessage: true });
+
+    expect(iniciarFindeSiToca).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ conversationId: "conv-1" }),
+      expect.anything(),
+      { noCliente: true },
+    );
+    expect(result).toEqual({ consumed: true, outcome: "finde_llamada" });
+    expect(flowRunInserts).toHaveLength(0);
+  });
+
+  it("fuera del fin de semana sigue igual: no_match y responde la IA general", async () => {
+    vi.mocked(classifyFirstInboundContext).mockResolvedValue({
+      hasContext: true,
+      notLead: true,
+      reason: "job seeker (regex backstop)",
+    });
+    const { db } = makeReentryOverrideFakeDb({
+      conversationGate: { assigned_agent_id: null },
+      flows: [FAQ_FLOW_ENDING_IMMEDIATELY],
+      flowNodes: [END_NODE],
+    });
+    adminDbHolder.current = db;
+
+    const result = await dispatchInboundToFlows({ ...reentryInput("quiero un trabajo"), isFirstInboundMessage: true });
+
+    expect(result).toEqual({ consumed: false, outcome: "no_match" });
   });
 });

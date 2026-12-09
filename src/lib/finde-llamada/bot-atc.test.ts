@@ -203,6 +203,27 @@ describe('caso ATC durante el flujo', () => {
   })
 })
 
+describe('primer mensaje que ya no es de un cliente (noCliente)', () => {
+  it('"quiero un trabajo": línea de cortesía (noCliente) y nota "Detectado como Busca trabajo", sin saludo', async () => {
+    const d = deps({ clasificar: vi.fn(async () => ({ tipo: 'atc', motivo: 'trabajo' })) as never })
+    const r = await runEnModoPrueba(
+      { conversationId: 'c1', findeSimulado: lima('2026-12-12', '15:00').toISOString() },
+      () => iniciarFindeSiToca(fakeDb(f), entrada(texto('quiero un trabajo')), d, { noCliente: true }),
+    )
+    expect(r?.consumed).toBe(true)
+    expect(d.noCliente).toHaveBeenCalledTimes(1)
+    expect(enviados.textos).not.toContain(TEXTO_SALUDO)
+    expect(estado()).toMatchObject({ etapa: 'listo', atc: 'trabajo' })
+    expect(f.notas.some((n) => n.startsWith('[Prueba] Detectado como Busca trabajo:'))).toBe(true)
+  })
+
+  it('si la derivación no lo confirma como ATC: null (responde la IA general, como entre semana)', async () => {
+    const r = await iniciarFindeSiToca(fakeDb(f), entrada(texto('quiero un trabajo')), deps(), { noCliente: true })
+    expect(r).toBeNull()
+    expect(enviados.textos).toEqual([])
+  })
+})
+
 describe('número extranjero', () => {
   it('primer mensaje: envía el aviso de Perú en vez del saludo', async () => {
     f.contacto = { phone: '34600111222' }
