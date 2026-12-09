@@ -108,7 +108,10 @@ export function buildClasificarPrompt(businessContext?: string | null, reclasifi
       '  - "spam": spam, publicidad, cadenas, bromas, niños jugando con el celular o mensajes y audios con palabras sin sentido.\n' +
       '  - "proveedor": ofrece productos o servicios a la empresa (vende, no compra), o busca alianzas, "socios estratégicos", ' +
       'convenios o una reunión o visita para presentar SU empresa o sus proyectos. La empresa solo vende sus productos: ' +
-      'eso no es un lead aunque mencione proyectos, salvo que pida cotizar productos concretos.\n' +
+      'eso no es un lead aunque mencione proyectos, salvo que pida cotizar productos concretos. ' +
+      'Nunca es "proveedor" quien quiere que la empresa le haga, diseñe, fabrique, remodele, instale o amueble algo ' +
+      'para SU propio espacio (casa, oficina, local, edificio, tienda), aunque escriba en nombre de una empresa, ' +
+      'dé el RUC o la razón social o mande fotos de referencia: es un cliente y va como "lead".\n' +
       '  - "otro_tema": habla claramente de algo sin relación con comprar (número equivocado, un trámite personal, ' +
       'un tema ajeno a la empresa).\n' +
       '  - "extranjero": el número es extranjero Y el pedido no es para Perú (entrega o uso fuera de Perú).\n' +
@@ -118,6 +121,8 @@ export function buildClasificarPrompt(businessContext?: string | null, reclasifi
       'También es "lead" quien quiere visitar la planta, la fábrica, el taller, la tienda o el showroom de la empresa, ' +
       'o agendar una visita o cita para ver productos o trabajos: es un posible cliente, nunca "proveedor" ni "otro_tema". ' +
       'La conversación puede tener uno o dos mensajes: con poca información, es "lead". ' +
+      'La ubicación dentro de Perú nunca lo vuelve "atc": un cliente de Lima, Callao o de provincia que consulta por ' +
+      'productos o proyectos es "lead", aunque el bot le haya dicho que no atiende su zona. ' +
       'Los audios del cliente que llegaron vacíos, en silencio o con ruido NO aparecen en la conversación: son fallas ' +
       'de la grabación o de la transcripción y nunca cuentan como spam. Si ves "[audio sin contenido]" o frases de ' +
       'subtítulos de videos ("Subtítulos realizados por la comunidad de Amara.org", "Gracias por ver el video", ' +
