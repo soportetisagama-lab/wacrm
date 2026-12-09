@@ -126,11 +126,11 @@ export function textoConfirmacion(fecha: string, minutos: number): string {
 }
 
 export function textoConfirmacionAjustada(fecha: string, minutos: number): string {
-  return `Nuestro horario de llamadas es de 8:00 a. m. a 5:00 p. m. (almuerzo de 12:45 a 2:00 p. m.). Te proponemos el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌 Si prefieres otra hora, escríbenos.`
+  return `Nuestro horario de llamadas es de 8:00 a. m. a 5:00 p. m. (almuerzo de 12:45 a 2:00 p. m.). Te proponemos el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌`
 }
 
 export function textoConfirmacionPorDefecto(fecha: string, minutos: number): string {
-  return `Listo, te llamaremos el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌 Si prefieres otra hora, escríbenos.`
+  return `Listo, te llamaremos el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌`
 }
 
 /** Resumen de una línea para notas y el panel. */
