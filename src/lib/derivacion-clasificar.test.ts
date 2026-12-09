@@ -9,6 +9,7 @@ import { loadAiConfig } from '@/lib/ai/config'
 import { generateOpenAiStructured } from '@/lib/ai/providers/openai'
 import {
   armarTranscripcion,
+  buildClasificarPrompt,
   clasificadorOpenAi,
   parseClasificacion,
   CLASIFICACION_LEAD,
@@ -156,5 +157,17 @@ describe('audios sin contenido (silencio, ruido o alucinación de Whisper)', () 
     expect(content).not.toContain('Amara')
     expect(content).toContain('Cliente: Necesito una mesa de acero')
     expect(generateMock.mock.calls[0][0].systemPrompt).toContain('nunca cuentan como spam')
+  })
+})
+
+describe('buildClasificarPrompt: clientes que no son proveedores', () => {
+  it('quien pide remodelar o amoblar su propio espacio es lead aunque escriba por una empresa', () => {
+    const p = buildClasificarPrompt()
+    expect(p).toContain('Nunca es "proveedor" quien quiere que la empresa le haga')
+    expect(p).toMatch(/remodele/)
+    expect(p).toMatch(/razón social/)
+  })
+  it('la ubicación dentro de Perú (Lima, Callao o provincia) nunca lo vuelve atc', () => {
+    expect(buildClasificarPrompt()).toMatch(/Lima, Callao o de provincia/)
   })
 })
