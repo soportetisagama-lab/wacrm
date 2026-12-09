@@ -101,9 +101,9 @@ export function buildClasificarPrompt(businessContext?: string | null): string {
       'para SU propio espacio (casa, oficina, local, edificio, tienda), aunque escriba en nombre de una empresa, ' +
       'dé el RUC o la razón social o mande fotos de referencia: es un cliente y va como "lead".\n' +
       '  - "otro_tema": habla claramente de algo sin relación con comprar (número equivocado, un trámite personal, ' +
-      'un tema ajeno a la empresa).\n' +
+      'un tema ajeno a la empresa), o el cliente es de provincia aunque quiera comprar (ver la regla de ubicación más abajo).\n' +
       '  - "extranjero": el número es extranjero Y el pedido no es para Perú (entrega o uso fuera de Perú).\n' +
-      'Un número extranjero por sí solo NO basta: si el cliente pide para Perú (entrega, obra o empresa en Perú), es "lead". ' +
+      'Un número extranjero por sí solo NO basta: si el cliente pide para Perú (entrega, obra o empresa en Perú), es "lead", salvo que sea en provincia (ver la regla de ubicación). ' +
       'También es "lead" quien solo saluda, toca una opción del menú o pregunta por la ubicación de la tienda, horarios, ' +
       'catálogo, envíos, formas de pago o cómo comprar: es un posible cliente, aunque todavía no diga qué quiere. ' +
       'También es "lead" quien quiere visitar la planta, la fábrica, el taller, la tienda o el showroom de la empresa, ' +

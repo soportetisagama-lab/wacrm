@@ -172,5 +172,7 @@ describe('buildClasificarPrompt: clientes que no son proveedores', () => {
     expect(p).toMatch(/del Callao[\s\S]*es "lead"/)
     expect(p).toMatch(/en provincia[\s\S]*"atc" con motivo "otro_tema"/)
     expect(p).toMatch(/Si no dijo dónde es o no está claro, es "lead"/)
+    expect(p).toMatch(/"otro_tema"[^\n]*de provincia aunque quiera comprar/)
+    expect(p).toMatch(/Un número extranjero[^\n]*salvo que sea en provincia/)
   })
 })
