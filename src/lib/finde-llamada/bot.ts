@@ -1119,7 +1119,9 @@ async function procesarEtapa(
   }
 
   const previas = await respuestasPrevias(db, input, estado, ahora, intencion, interp, texto)
-  for (const p of previas) await enviar(input, p)
+  // Primer mensaje con saludo pendiente: primero el saludo, luego la respuesta.
+  const saludoPrimero = estado.etapa === 'datos' && !estado.saludoEnviado && pendientes(estado).length > 0
+  if (!saludoPrimero) for (const p of previas) await enviar(input, p)
   const desvio = previas.length > 0
 
   if (estado.etapa === 'datos') {
@@ -1134,6 +1136,7 @@ async function procesarEtapa(
       } else {
         await enviar(input, TEXTO_SALUDO)
       }
+      for (const p of previas) await enviar(input, p)
       await guardarEstado(db, input.accountId, input.contactId, estado)
       return CONSUMIDO
     }
