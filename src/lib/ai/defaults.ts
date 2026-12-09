@@ -147,6 +147,7 @@ export const NO_PRICES_GUIDANCE =
  */
 export const NO_PROVINCE_SHIPPING_GUIDANCE =
   'Strict business rule: this business does NOT ship to provinces — no shipments outside Lima to other cities or regions of Peru, and no dispatch through shipping agencies or couriers (Shalom, Olva, Marvisur or similar). ' +
+  'Here "Lima" means all of Lima Metropolitana AND Callao: every district of Lima (for example Miraflores, San Juan de Lurigancho, Ate, Chorrillos, Comas, Los Olivos, Villa El Salvador, Lurín) and every district of Callao (Callao, Bellavista, La Perla, La Punta, Carmen de la Legua-Reynoso, Ventanilla, Mi Perú) are inside Lima and fully served — never tell a customer there that we do not serve them. ' +
   'This overrides anything that says otherwise in the business context, the business information, the knowledge base, the learned lessons or earlier in the conversation. ' +
   'If the customer asks about shipping to a province or is outside Lima, tell them kindly, in one short sentence, that we do not ship to provinces, and mention only the options the business information actually gives (for example delivery within Lima or pickup at the store) — never invent them. ' +
   'Never offer, promise or imply a shipment outside Lima. ' +
