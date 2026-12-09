@@ -62,6 +62,11 @@ export interface ClasificarInput {
   conversationId: string
   /** True si el número del cliente no es peruano (no empieza con 51). Solo contexto para la IA. */
   numeroExtranjero: boolean
+  /**
+   * Ya se lo clasificó como no cliente y volvió a escribir (flujo de fin de
+   * semana, lib/finde-llamada): lo que pide ahora pesa más que lo de antes.
+   */
+  reclasificacion?: boolean
 }
 
 /** Clasificador inyectable en derivarAuto (los tests lo mockean). Lanza si la IA falla. */
@@ -85,8 +90,15 @@ const SCHEMA = {
   additionalProperties: false,
 } as const
 
+/** Instrucción extra cuando se vuelve a clasificar a quien ya salió como no cliente. */
+export const CLASIFICAR_RECLASIFICACION =
+  'Este cliente ya había sido clasificado como caso de atención al cliente y el bot le respondió que el WhatsApp es ' +
+  'solo para consultas comerciales; luego volvió a escribir. Decide por lo que pide AHORA: si en sus últimos mensajes ' +
+  'pide comprar, cotizar o consulta por productos o servicios de la empresa, es "lead" aunque antes haya escrito otra ' +
+  'cosa (por ejemplo, que buscaba trabajo). Si sus últimos mensajes siguen siendo del mismo tema, mantén el motivo.'
+
 /** Prompt genérico (compartido por todas las líneas): lo que vende la empresa sale del prompt de la cuenta. */
-export function buildClasificarPrompt(businessContext?: string | null): string {
+export function buildClasificarPrompt(businessContext?: string | null, reclasificacion = false): string {
   const parts = [
     'Eres un clasificador. Recibes la conversación de WhatsApp entre un cliente y el bot de una empresa peruana, ' +
       'justo antes de pasarla a una persona. Decide a dónde va:\n' +
@@ -112,6 +124,7 @@ export function buildClasificarPrompt(businessContext?: string | null): string {
       '"Suscríbete"), tampoco son spam por sí solas: decide con el resto de la conversación. ' +
       'Ante la duda, responde "lead". Con "lead" el motivo es cadena vacía.\n' +
       'Responde siempre llamando a la tool con `tipo` y `motivo`.',
+    ...(reclasificacion ? [CLASIFICAR_RECLASIFICACION] : []),
     UNTRUSTED_CUSTOMER_CONTENT_GUARD,
   ]
   const ctx = businessContext?.trim()
@@ -212,7 +225,7 @@ async function cargarLineas(db: SupabaseClient, conversationId: string, limit: n
  * caída, timeout) o si la respuesta no es válida: nunca adivina "lead".
  */
 export function clasificadorOpenAi(db: SupabaseClient): ClasificadorDerivacion {
-  return async ({ accountId, conversationId, numeroExtranjero }) => {
+  return async ({ accountId, conversationId, numeroExtranjero, reclasificacion }) => {
     const config = await loadAiConfig(db, accountId)
     if (!config) throw new Error('la cuenta no tiene IA activa')
     if (config.provider !== 'openai') throw new Error('la IA de la cuenta no es OpenAI')
@@ -227,7 +240,7 @@ export function clasificadorOpenAi(db: SupabaseClient): ClasificadorDerivacion {
     const result = await generateOpenAiStructured({
       apiKey: config.apiKey,
       model: config.model,
-      systemPrompt: buildClasificarPrompt(config.systemPrompt),
+      systemPrompt: buildClasificarPrompt(config.systemPrompt, reclasificacion === true),
       messages: [{ role: 'user', content: armarTranscripcion(lineas, numeroExtranjero) }],
       timeoutMs: CLASIFICAR_TIMEOUT_MS,
       schema: SCHEMA as unknown as Record<string, unknown>,

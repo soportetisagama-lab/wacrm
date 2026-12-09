@@ -448,7 +448,61 @@ export async function procesarEntradaPrueba(
         isImageMessage: false,
       })
     }
+
+    await notaSiNoHuboRespuesta(db, sesion.conversationId)
   })
+}
+
+export const NOTA_SIN_RESPUESTA_PAUSA =
+  'El bot no respondió a este mensaje: el chat está en pausa (ya se pasó a un asesor o a ATC) y el bot no contesta hasta que lo reactiven.'
+export const NOTA_SIN_RESPUESTA =
+  'El bot no respondió a este mensaje: ningún flujo ni la IA generaron una respuesta.'
+
+/**
+ * Si tras procesar el último mensaje del cliente no hubo respuesta del bot
+ * ni nota nueva, deja una nota que lo explique: el chat de prueba nunca se
+ * queda en "El bot está respondiendo…" sin nada. Si la IA todavía tiene
+ * una ráfaga en curso (debounce), no dice nada: la respuesta llegará.
+ */
+async function notaSiNoHuboRespuesta(db: SupabaseClient, conversationId: string): Promise<void> {
+  try {
+    const { data: ultimo } = await db
+      .from('messages')
+      .select('created_at')
+      .eq('conversation_id', conversationId)
+      .eq('sender_type', 'customer')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    const desde = (ultimo as { created_at?: string } | null)?.created_at
+    if (!desde) return
+    const [{ data: respuestas }, { data: notas }, { data: conv }] = await Promise.all([
+      db
+        .from('messages')
+        .select('id')
+        .eq('conversation_id', conversationId)
+        .neq('sender_type', 'customer')
+        .gt('created_at', desde)
+        .limit(1),
+      db.from('prueba_bot_notas').select('id').eq('conversation_id', conversationId).gt('created_at', desde).limit(1),
+      db
+        .from('conversations')
+        .select('ai_autoreply_disabled, ai_debounce_until')
+        .eq('id', conversationId)
+        .maybeSingle(),
+    ])
+    if ((respuestas ?? []).length > 0 || (notas ?? []).length > 0) return
+    const c = conv as { ai_autoreply_disabled?: boolean | null; ai_debounce_until?: string | null } | null
+    if (c?.ai_debounce_until && new Date(c.ai_debounce_until).getTime() > Date.now()) return
+    await registrarNotaPrueba(
+      db,
+      conversationId,
+      c?.ai_autoreply_disabled ? NOTA_SIN_RESPUESTA_PAUSA : NOTA_SIN_RESPUESTA,
+      { repetir: true },
+    )
+  } catch (err) {
+    console.warn('[probar-bot] no se pudo revisar si hubo respuesta:', err)
+  }
 }
 
 /**

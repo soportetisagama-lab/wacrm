@@ -166,23 +166,21 @@ export async function conversacionesPrueba(
  * Guarda una nota del simulador ("[Prueba] Aquí se derivaría…") que se
  * muestra en el chat de prueba. No es un mensaje: no entra al contexto
  * de la IA ni al inbox. No repite una nota idéntica en la misma
- * conversación. Nunca lanza.
+ * conversación (salvo `repetir`). Nunca lanza.
  */
 export async function registrarNotaPrueba(
   db: SupabaseClient,
   conversationId: string | null | undefined,
   texto: string,
+  opciones: { repetir?: boolean } = {},
 ): Promise<void> {
   const id = conversationId ?? contextoPrueba()?.conversationId ?? null
   if (!id) return
   const nota = textoNotaPrueba(texto)
   try {
-    const { data: previa } = await db
-      .from('prueba_bot_notas')
-      .select('id')
-      .eq('conversation_id', id)
-      .eq('texto', nota)
-      .limit(1)
+    const { data: previa } = opciones.repetir
+      ? { data: null }
+      : await db.from('prueba_bot_notas').select('id').eq('conversation_id', id).eq('texto', nota).limit(1)
     if (Array.isArray(previa) && previa.length > 0) return
     const { error } = await db.from('prueba_bot_notas').insert({ conversation_id: id, texto: nota })
     if (error) console.warn('[modo prueba] no se pudo guardar la nota:', error.message)

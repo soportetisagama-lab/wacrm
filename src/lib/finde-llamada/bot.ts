@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { engineSendInteractiveButtons, engineSendText } from '@/lib/flows/meta-send'
 import type { DispatchInboundInput, DispatchInboundResult } from '@/lib/flows/types'
-import { HORARIO_DERIVACION, MOTIVOS_RECLASIFICABLES, esNumeroExtranjero } from '@/lib/derivacion-auto'
+import { HORARIO_DERIVACION, esNumeroExtranjero } from '@/lib/derivacion-auto'
 import {
   MOTIVO_ATC_TEXTO,
   type Clasificacion,
@@ -120,7 +120,7 @@ export interface EstadoFinde {
   atc: MotivoAtc | null
   /** Etapa en la que estaba cuando salió como caso ATC (para retomarla). */
   etapaPrevia: Exclude<EstadoFinde['etapa'], 'listo'> | null
-  /** Ya se volvió a clasificar tras salir por spam u otro tema (una sola vez). */
+  /** Ya se volvió a clasificar tras salir como no cliente (una sola vez). */
   reclasificado: boolean
 }
 
@@ -547,10 +547,15 @@ export async function responderFindeSiToca(
   const estado = await cargarEstado(db, input.accountId, input.contactId)
   if (!estadoVigente(estado, ahora)) return null
   if (estado.etapa === 'listo') {
-    if (!deps || !puedeReclasificar(estado)) return null
-    const contenidoListo = await contenidoMensaje(db, input.accountId, input.conversationId, input.message)
-    if (!contenidoListo?.texto) return null
-    return reclasificarYRetomar(db, input, estado, ahora, deps, contenidoListo)
+    if (!estado.atc) return null
+    const contenidoListo = deps && puedeReclasificar(estado)
+      ? await contenidoMensaje(db, input.accountId, input.conversationId, input.message)
+      : null
+    if (deps && contenidoListo?.texto) return reclasificarYRetomar(db, input, estado, ahora, deps, contenidoListo)
+    // Caso ATC ya cerrado (o ya reclasificado): el bot sigue en pausa y no
+    // responde. En Probar bot queda dicho, para no esperar en vano.
+    await nota(db, input, notaSigueAtc(estado.atc))
+    return null
   }
 
   // Toque del botón "Sí, estoy en Perú" del aviso.
@@ -578,12 +583,33 @@ export async function responderFindeSiToca(
   return avanzar(db, input, estado, ahora, contacto, deps, contenido)
 }
 
-/** El cliente que salió por spam u otro tema puede volver a clasificarse una vez. */
+/**
+ * Motivos con los que el flujo de fin de semana vuelve a clasificar una vez
+ * si el cliente escribe de nuevo (todos menos el extranjero fuera de Perú,
+ * que ya se despidió). Más amplio que MOTIVOS_RECLASIFICABLES de la
+ * derivación: aquí el chat aún no pasó a ATC, espera en la cola del lunes.
+ */
+export const MOTIVOS_RECLASIFICABLES_FINDE: readonly MotivoAtc[] = ['trabajo', 'spam', 'proveedor', 'otro_tema']
+
+/** El que salió como no cliente puede volver a clasificarse una vez. */
 function puedeReclasificar(estado: EstadoFinde): boolean {
   return (
-    !!estado.atc && MOTIVOS_RECLASIFICABLES.includes(estado.atc) && !estado.reclasificado && !!estado.etapaPrevia
+    !!estado.atc && MOTIVOS_RECLASIFICABLES_FINDE.includes(estado.atc) && !estado.reclasificado && !!estado.etapaPrevia
   )
 }
+
+/** Nota del simulador: sigue como caso ATC, el bot no responde. */
+export function notaSigueAtc(motivo: MotivoAtc): string {
+  return `Sigue como caso ATC (${MOTIVO_ATC_TEXTO[motivo]}): el bot está en pausa y no responde; el lunes a las 8:00 el chat iría a ATC.`
+}
+
+/** Nota del simulador: la reclasificación no lo confirmó como cliente. */
+export function notaReclasificadoSigueAtc(motivo: MotivoAtc): string {
+  return `Se volvió a clasificar con toda la conversación y sigue como caso ATC (${MOTIVO_ATC_TEXTO[motivo]}): el bot no responde y no se vuelve a clasificar; el lunes a las 8:00 el chat iría a ATC.`
+}
+
+export const NOTA_RECLASIFICACION_FALLO =
+  'No se pudo volver a clasificar (la IA no respondió): el bot sigue en pausa y no responde; el lunes a las 8:00 la derivación lo clasifica con toda la conversación.'
 
 export const NOTA_AUDIO_SIN_CONTENIDO =
   'Audio sin contenido (silencio, ruido o alucinación de Whisper): no cuenta como spam; el flujo no avanza y se repregunta.'
@@ -614,11 +640,12 @@ async function repreguntar(db: Db, input: DispatchInboundInput, estado: EstadoFi
 }
 
 /**
- * Salió por spam u otro tema y ahora escribe algo claro: se vuelve a
- * clasificar UNA vez con toda la conversación (como
+ * Salió como no cliente (trabajo, spam, proveedor, otro tema) y vuelve a
+ * escribir: se clasifica UNA vez más con toda la conversación (como
  * reclasificarAtcSiContenidoReal, que el webhook ya corre en cada mensaje
  * para el chat que ya pasó a ATC). Si ahora es cliente, el bot vuelve a
- * atender y el flujo sigue donde quedó con este mismo mensaje.
+ * atender y el flujo sigue donde quedó con este mismo mensaje (también si
+ * salió con el primer mensaje: pide los datos y luego la hora).
  */
 async function reclasificarYRetomar(
   db: Db,
@@ -637,12 +664,17 @@ async function reclasificarYRetomar(
       accountId: input.accountId,
       conversationId: input.conversationId,
       numeroExtranjero: esNumeroExtranjero(contacto.phone),
+      reclasificacion: true,
     })
   } catch (err) {
     console.error('[finde-llamada] reclasificación falló:', err instanceof Error ? err.message : err)
+    await nota(db, input, NOTA_RECLASIFICACION_FALLO)
     return CONSUMIDO
   }
-  if (clasificacion.tipo !== 'lead') return CONSUMIDO
+  if (clasificacion.tipo !== 'lead') {
+    await nota(db, input, notaReclasificadoSigueAtc(clasificacion.motivo))
+    return CONSUMIDO
+  }
   await nota(db, input, NOTA_RECLASIFICADO_FINDE)
   const { error } = await db
     .from('conversations')

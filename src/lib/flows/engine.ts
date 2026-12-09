@@ -1965,6 +1965,8 @@ async function findeNoCliente(db: AdminClient, input: DispatchInboundInput): Pro
     db,
     input.conversationId,
     `🤖 El asistente derivó la conversación. Motivo: ${collectAiHandoffReasonText("not_lead", [], {})}`,
+    undefined,
+    { casoAtc: true },
   );
 }
 
@@ -3151,6 +3153,7 @@ async function markConversationPendingHandoff(
   conversationId: string,
   summary: string,
   assignTo?: string,
+  opciones: { casoAtc?: boolean } = {},
 ): Promise<void> {
   // Surface the handed-off chat like a fresh WhatsApp message — top of
   // the inbox + unread badge (see lib/conversations/attention.ts).
@@ -3191,7 +3194,10 @@ async function markConversationPendingHandoff(
     update.assigned_agent_id = assignTo;
   }
   await db.from("conversations").update(update).eq("id", conversationId);
-  if (prueba) await registrarNotaPrueba(db, conversationId, NOTA_TRASPASO);
+  // Caso ATC (fin de semana, no cliente): el simulador ya dejó la nota
+  // "Detectado como … iría a ATC"; "pasaría a un asesor" la contradiría.
+  const sinNotaAsesor = prueba && opciones.casoAtc === true;
+  if (prueba && !sinNotaAsesor) await registrarNotaPrueba(db, conversationId, NOTA_TRASPASO);
   // Same advisor brief ("📋 Producto: …, Distrito: …") the free AI leaves
   // on its handoffs — without it a menu/collect_ai handoff only showed
   // the node's generic author note. `summary` stays as the fallback.
@@ -3199,8 +3205,9 @@ async function markConversationPendingHandoff(
     await writeFlowHandoffBrief(db, current.account_id as string, conversationId, phoneNote);
   }
   // Derivación automática al PHP XLR8 (lib/derivacion-auto.ts), en
-  // segundo plano y una sola vez por conversación.
-  programarDerivacionAuto(db, conversationId);
+  // segundo plano y una sola vez por conversación. En prueba solo deja la
+  // nota "a un asesor": un caso ATC no la lleva.
+  if (!sinNotaAsesor) programarDerivacionAuto(db, conversationId);
 }
 
 /** Best-effort: a missing/inactive AI config or a model failure keeps

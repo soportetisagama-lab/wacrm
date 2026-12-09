@@ -17,7 +17,6 @@ vi.mock('@/lib/flows/meta-send', () => ({
 }))
 vi.mock('@/lib/derivacion-auto', () => ({
   HORARIO_DERIVACION: { esFeriado: () => false },
-  MOTIVOS_RECLASIFICABLES: ['spam', 'otro_tema'],
   esNumeroExtranjero: (p: string | null | undefined) => {
     const d = (p ?? '').replace(/\D/g, '')
     return d.length > 0 && !/^(51)?9\d{8}$/.test(d)
@@ -432,8 +431,43 @@ describe('reclasificación tras salir por spam', () => {
     expect(d.clasificar).toHaveBeenCalledTimes(1)
   })
 
-  it('trabajo no se reclasifica (como reclasificarAtcSiContenidoReal)', async () => {
+  it('primer mensaje "quiero chamba" → "quiero góndolas": se reclasifica, reactiva el bot y pide los datos', async () => {
+    const db = fakeDb(f)
+    const clasificar = vi
+      .fn()
+      .mockResolvedValueOnce({ tipo: 'atc', motivo: 'trabajo' })
+      .mockResolvedValueOnce({ tipo: 'lead', motivo: '' })
+    const d = deps({ clasificar: clasificar as never })
+    const sim = { conversationId: 'c1', findeSimulado: lima('2026-12-12', '15:00').toISOString() }
+    await runEnModoPrueba(sim, () => iniciarFindeSiToca(db, entrada(texto('quiero chamba')), d, { noCliente: true }))
+    expect(estado()).toMatchObject({ etapa: 'listo', atc: 'trabajo', etapaPrevia: 'datos' })
+
+    ia.extraer.mockResolvedValue({ ...DATOS_VACIOS, tipo: 'producto', detalle: 'góndolas' })
+    const r = await runEnModoPrueba(sim, () => responderFindeSiToca(db, entrada(texto('quiero gondolas')), d))
+    expect(r?.consumed).toBe(true)
+    expect(clasificar).toHaveBeenLastCalledWith(expect.objectContaining({ reclasificacion: true }))
+    expect(estado()).toMatchObject({ etapa: 'datos', atc: null, reclasificado: true, pidioDatos: true })
+    expect(enviados.textos.at(-1)).toMatch(/Para completar/)
+    expect(f.notas.some((n) => n.startsWith('[Prueba] Reclasificado como cliente'))).toBe(true)
+  })
+
+  it('trabajo que sigue siendo trabajo: no responde y deja la nota en Probar bot', async () => {
     f.vars[CLAVE_ESTADO] = estadoEn('listo', { atc: 'trabajo', etapaPrevia: 'datos' })
+    const db = fakeDb(f)
+    const d = deps({ clasificar: vi.fn(async () => ({ tipo: 'atc', motivo: 'trabajo' })) as never })
+    const sim = { conversationId: 'c1', findeSimulado: lima('2026-12-12', '15:00').toISOString() }
+    const r = await runEnModoPrueba(sim, () => responderFindeSiToca(db, entrada(texto('les dejo mi CV')), d))
+    expect(r?.consumed).toBe(true)
+    expect(enviados.textos).toEqual([])
+    expect(f.notas.some((n) => n.includes('sigue como caso ATC (Busca trabajo)'))).toBe(true)
+    // Ya reclasificado: no vuelve a clasificar, solo la nota.
+    expect(await runEnModoPrueba(sim, () => responderFindeSiToca(db, entrada(texto('hola?')), d))).toBeNull()
+    expect(d.clasificar).toHaveBeenCalledTimes(1)
+    expect(f.notas.some((n) => n.startsWith('[Prueba] Sigue como caso ATC (Busca trabajo)'))).toBe(true)
+  })
+
+  it('extranjero fuera de Perú no se reclasifica', async () => {
+    f.vars[CLAVE_ESTADO] = estadoEn('listo', { atc: 'extranjero', etapaPrevia: 'datos' })
     const d = deps()
     expect(await responderFindeSiToca(fakeDb(f), entrada(texto('quiero comprar racks')), d)).toBeNull()
     expect(d.clasificar).not.toHaveBeenCalled()

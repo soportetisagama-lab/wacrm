@@ -10,6 +10,7 @@ import {
   reiniciarPrueba,
   type EntradaPrueba,
 } from '@/lib/probar-bot/simulador'
+import { registrarNotaPrueba } from '@/lib/modo-prueba/servidor'
 
 /**
  * Simulador "Probar bot" (solo administradores). Ver lib/probar-bot/simulador.ts.
@@ -85,9 +86,13 @@ export async function POST(request: Request) {
     if (!sesion) throw new Error('No se pudo iniciar la prueba.')
     const meta = await guardarEntradaPrueba(db, sesion, entrada)
     after(() =>
-      procesarEntradaPrueba(db, sesion, entrada, meta, { simularFinde }).catch((err: unknown) =>
-        console.error('[probar-bot] procesamiento falló:', err),
-      ),
+      procesarEntradaPrueba(db, sesion, entrada, meta, { simularFinde }).catch((err: unknown) => {
+        console.error('[probar-bot] procesamiento falló:', err)
+        // Que el chat de prueba no se quede en "El bot está respondiendo…".
+        return registrarNotaPrueba(db, sesion.conversationId, 'Falló el procesamiento de este mensaje: revisa los logs del servidor.', {
+          repetir: true,
+        })
+      }),
     )
     return NextResponse.json({ ok: true, conversation_id: sesion.conversationId })
   } catch (err) {
