@@ -96,3 +96,63 @@ export async function contenidoMensaje(
   }
   return { texto, imagen, esImagen, esAudio }
 }
+
+interface FilaRafaga {
+  message_id: string | null
+  sender_type: string | null
+  content_type: string | null
+  content_text: string | null
+  transcript: string | null
+  created_at: string
+}
+
+/** Solo cuentan como ráfaga los mensajes de los últimos minutos. */
+const RAFAGA_MAX_MS = 10 * 60_000
+
+/**
+ * Varios mensajes seguidos del cliente (ráfaga): el texto de todos los
+ * que aún no tienen respuesta, en orden, para procesarlos juntos con una
+ * sola respuesta. `desde` (epoch ms) = solo los creados desde entonces
+ * (segunda vuelta del debounce). El mensaje propio usa su contenido ya
+ * leído (audio transcrito, foto). Nunca lanza.
+ */
+export async function contenidoRafaga(
+  db: SupabaseClient,
+  conversationId: string,
+  propio: ContenidoFinde,
+  metaId: string,
+  desde: number | null = null,
+): Promise<ContenidoFinde> {
+  try {
+    const { data } = await db
+      .from('messages')
+      .select('message_id, sender_type, content_type, content_text, transcript, created_at')
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: false })
+      .limit(15)
+    const filas = (Array.isArray(data) ? data : []) as FilaRafaga[]
+    const limite = Math.max(Date.now() - RAFAGA_MAX_MS, desde ?? 0)
+    const textos: string[] = []
+    let incluyePropio = false
+    for (const f of filas) {
+      if (new Date(f.created_at).getTime() < limite) break
+      if (f.sender_type !== 'customer') {
+        if (desde !== null) continue
+        break
+      }
+      if (f.message_id === metaId) {
+        incluyePropio = true
+        if (propio.texto) textos.unshift(propio.texto)
+        continue
+      }
+      const t = (f.content_text?.trim() || limpiarTranscripcion(f.transcript)).trim()
+      if (t) textos.unshift(t)
+    }
+    // Segunda vuelta: solo lo que llegó mientras se respondía (sin el propio).
+    if (desde !== null) return { texto: textos.join('\n'), imagen: null, esImagen: false }
+    if (!incluyePropio || textos.length <= 1) return propio
+    return { ...propio, texto: textos.join('\n') }
+  } catch {
+    return propio
+  }
+}

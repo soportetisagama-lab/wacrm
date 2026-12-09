@@ -17,6 +17,7 @@ vi.mock('@/lib/flows/meta-send', () => ({
 }))
 vi.mock('@/lib/derivacion-auto', () => ({
   HORARIO_DERIVACION: { esFeriado: () => false },
+  NOTA_FINDE_PREFIJO: 'Fin de semana:',
   esNumeroExtranjero: (p: string | null | undefined) => {
     const d = (p ?? '').replace(/\D/g, '')
     return d.length > 0 && !/^(51)?9\d{8}$/.test(d)
@@ -31,9 +32,35 @@ vi.mock('@/lib/derivacion-clasificar', () => ({
     extranjero: 'Número extranjero (fuera de Perú)',
   },
 }))
-vi.mock('@/lib/ai/debounce', () => ({ lastBusinessMessageIs: vi.fn(async () => false) }))
-const ia = vi.hoisted(() => ({ extraer: vi.fn(), hora: vi.fn() }))
-vi.mock('./ia', () => ({ extraerDatosFinde: ia.extraer, interpretarHoraIa: ia.hora }))
+vi.mock('@/lib/ai/debounce', () => ({
+  lastBusinessMessageIs: vi.fn(async () => false),
+  runDebounced: vi.fn(async (_db: unknown, _c: string, p: (t: { rerunSince: null }) => Promise<void>) => {
+    await p({ rerunSince: null })
+    return 'done'
+  }),
+}))
+const ia = vi.hoisted(() => ({ extraer: vi.fn(), hora: vi.fn(), responder: vi.fn() }))
+vi.mock('./ia', () => {
+  const sinIa = () => ({
+    datos: { nombre: null, tipo: null, detalle: null, rubro: null, ubicacion: null, ciudad: null },
+    noDa: [],
+    intencion: null,
+    hora: { tipo: 'nada' },
+    dia: null,
+    otroIdioma: false,
+    otraLinea: null,
+  })
+  return {
+    interpretacionSinIa: sinIa,
+    // La IA simulada: los datos de ia.extraer y la hora de ia.hora.
+    interpretarMensajeFinde: async (db: unknown, a: string, c: string, m: { texto: string; imagen: unknown }) => ({
+      ...sinIa(),
+      datos: await ia.extraer(db, a, c, m.texto, m.imagen),
+      hora: await ia.hora(db, a, c, m.texto),
+    }),
+    responderPreguntaFinde: ia.responder,
+  }
+})
 vi.mock('./lideres', () => ({ cargarLideres: async () => [], lideresConfig: () => ['Líder'] }))
 const aiConfig = vi.hoisted(() => ({ valor: null as Record<string, unknown> | null }))
 vi.mock('@/lib/ai/config', () => ({ loadAiConfig: vi.fn(async () => aiConfig.valor) }))
@@ -60,7 +87,7 @@ function fakeDb(f: Fake) {
   function builder(tabla: string) {
     const b: Record<string, unknown> = {}
     const self = () => b
-    for (const m of ['select', 'eq', 'neq', 'in', 'order', 'limit', 'update']) b[m] = self
+    for (const m of ['select', 'eq', 'neq', 'in', 'order', 'limit', 'update', 'delete', 'lte', 'gte']) b[m] = self
     b.insert = (fila: { texto?: string }) => {
       f.inserts.push({ tabla, fila })
       if (tabla === 'prueba_bot_notas' && fila.texto) f.notas.push(fila.texto)
@@ -159,7 +186,7 @@ describe('caso ATC durante el flujo', () => {
   it('en la etapa de la hora también: spam → no programa llamada', async () => {
     f.vars[CLAVE_ESTADO] = estadoEn('hora')
     const d = deps({ clasificar: vi.fn(async () => ({ tipo: 'atc', motivo: 'spam' })) as never })
-    await responderFindeSiToca(fakeDb(f), entrada(texto('a las 10')), d)
+    await responderFindeSiToca(fakeDb(f), entrada(texto('compra bitcoin ya y gana dinero facil desde casa')), d)
     expect(d.noCliente).toHaveBeenCalled()
     expect(enviados.textos).toEqual([])
     expect(f.inserts.some((i) => i.tabla === 'llamadas_programadas')).toBe(false)
@@ -313,7 +340,7 @@ describe('contacto sin celular', () => {
   it('no lo da tras pedirlo una vez más: sin llamada', async () => {
     f.vars[CLAVE_ESTADO] = estadoEn('celular', { pidioCelular: 1 })
     const db = fakeDb(f)
-    await responderFindeSiToca(db, entrada(texto('prefiero que me escriban')), deps())
+    await responderFindeSiToca(db, entrada(texto('no lo tengo a la mano')), deps())
     expect(enviados.textos).toEqual([ASK_PHONE_TEXT])
     await responderFindeSiToca(db, entrada(texto('no')), deps())
     expect(enviados.textos[1]).toBe(NO_PHONE_GIVE_UP_TEXT)
@@ -407,7 +434,7 @@ describe('reclasificación tras salir por spam', () => {
       .mockResolvedValueOnce({ tipo: 'atc', motivo: 'spam' })
       .mockResolvedValueOnce({ tipo: 'lead', motivo: '' })
     const d = deps({ clasificar: clasificar as never })
-    await responderFindeSiToca(db, entrada(texto('jajaja xd asdf')), d)
+    await responderFindeSiToca(db, entrada(texto('gana dinero con bitcoin desde tu casa, link en mi perfil')), d)
     expect(d.noCliente).toHaveBeenCalledTimes(1)
     expect(estado()).toMatchObject({ etapa: 'listo', atc: 'spam', etapaPrevia: 'datos' })
 

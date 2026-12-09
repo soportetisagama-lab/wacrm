@@ -51,7 +51,12 @@ describe('datos del cliente', () => {
     expect(textoPreguntaHora('2026-12-14')).toBe(
       '¡Gracias! El lunes desde las 8:00 a. m. un asesor se comunicará contigo. ¿A qué hora te conviene que te llamemos?',
     )
-    expect(textoConfirmacion('2026-12-14', 600)).toBe('Listo, te llamaremos el lunes a las 10:00 a. m. 🙌')
+    expect(textoConfirmacion('2026-12-14', 600)).toBe(
+      'Listo, te llamaremos el lunes a las 10:00 a. m. 🙌 Si prefieres otra hora, escríbenos.',
+    )
+    expect(textoConfirmacion('2026-12-14', 600, '51987654321')).toBe(
+      'Listo, te llamaremos al 987 654 321 el lunes a las 10:00 a. m. 🙌 Si prefieres otra hora, escríbenos.',
+    )
   })
   it('resumenDatos', () => {
     expect(

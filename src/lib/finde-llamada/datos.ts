@@ -91,6 +91,46 @@ export function extraerDatosSinIa(texto: string): DatosFinde {
   return d
 }
 
+// ---- ¿Clasificar el mensaje? -------------------------------------------------
+
+/**
+ * Señal de no cliente en el mensaje mismo (busca trabajo, ofrece algo,
+ * publicidad, enlaces). Solo decide si vale la pena llamar al clasificador.
+ */
+export function senalNoCliente(texto: string): boolean {
+  const t = normalizar(texto)
+  return (
+    /\b(trabaj\w*|chamb\w*|empleo\w*|cv|curricul\w*|practicas|practicante\w*|vacante\w*|postul\w*|proveed\w*|ofrezco|ofrecemos|ofrecerles|alianza\w*|socio\w*|publicidad|bitcoin|cripto\w*|inversion\w*)\b/.test(t) ||
+    /https?:\/\/|www\./.test(t)
+  )
+}
+
+/**
+ * Respuesta corta (hasta 4 palabras) a lo que el bot acaba de preguntar
+ * (nombre, rubro, Lima o provincia, celular, hora): "jimmy", "bodega",
+ * "lima", "a las 10". Sin señal de no cliente no se clasifica: la
+ * conversación anterior no debe sacarla como caso ATC.
+ */
+export function respuestaCortaSinSenal(texto: string): boolean {
+  const t = texto.replace(/\s+/g, ' ').trim()
+  if (!t || t.length > 40 || t.split(' ').length > 4) return false
+  return !senalNoCliente(t)
+}
+
+/**
+ * Nombre suelto ("jimmy", "Ana María") cuando el bot pidió el nombre y la
+ * extracción no reconoció nada: una o dos palabras solo con letras.
+ */
+export function nombreSuelto(texto: string): string | null {
+  const t = texto.replace(/\s+/g, ' ').trim()
+  if (!/^[A-Za-zÁÉÍÓÚÑÜáéíóúñü]{2,20}( [A-Za-zÁÉÍÓÚÑÜáéíóúñü]{2,20})?$/.test(t)) return null
+  if (/\b(hola|buenas?|buenos|gracias|ok|si|no|dias|tardes|noches|lima|provincia|callao)\b/.test(normalizar(t))) return null
+  return t
+    .split(' ')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ')
+}
+
 // ---- Textos del bot (español neutro, con "tú") -----------------------------
 
 export const TEXTO_SALUDO =
@@ -113,6 +153,11 @@ export function textoPedirFaltantes(faltan: DatoPedido[]): string {
   return `Gracias. Para completar, cuéntanos también ${lista(faltan.map((k) => ETIQUETA_FALTANTE[k]))}.`
 }
 
+/** Primer mensaje que ya trae algunos datos: saludo pidiendo solo lo que falta. */
+export function textoSaludoFaltantes(faltan: DatoPedido[]): string {
+  return `¡Hola! 👋 Gracias por escribir a SAGAMA Retail. Para atenderte mejor, cuéntanos también ${lista(faltan.map((k) => ETIQUETA_FALTANTE[k]))}.`
+}
+
 export function textoPreguntaHora(fecha: string): string {
   const dia = nombreDia(fecha)
   return `¡Gracias! El ${dia} desde las 8:00 a. m. un asesor se comunicará contigo. ¿A qué hora te conviene que te llamemos?`
@@ -121,16 +166,59 @@ export function textoPreguntaHora(fecha: string): string {
 export const TEXTO_REPREGUNTA_HORA =
   '¿Nos indicas una hora aproximada? Por ejemplo: 9:00 a. m., 11:30 a. m. o 3:00 p. m. Atendemos de 8:00 a. m. a 5:00 p. m.'
 
-export function textoConfirmacion(fecha: string, minutos: number): string {
-  return `Listo, te llamaremos el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌`
+/** Cierre de toda confirmación: el cambio de hora ya funciona (se reprograma). */
+export const TEXTO_OTRA_HORA = 'Si prefieres otra hora, escríbenos.'
+
+/** " al 987 654 321" si dio otro número para la llamada. */
+function alNumero(telefono: string | null | undefined): string {
+  if (!telefono) return ''
+  const d = telefono.replace(/\D/g, '').slice(-9)
+  return ` al ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`
 }
 
-export function textoConfirmacionAjustada(fecha: string, minutos: number): string {
-  return `Nuestro horario de llamadas es de 8:00 a. m. a 5:00 p. m. (almuerzo de 12:45 a 2:00 p. m.). Te proponemos el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌`
+export function textoConfirmacion(fecha: string, minutos: number, telefono?: string | null): string {
+  return `Listo, te llamaremos${alNumero(telefono)} el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌 ${TEXTO_OTRA_HORA}`
 }
 
-export function textoConfirmacionPorDefecto(fecha: string, minutos: number): string {
-  return `Listo, te llamaremos el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌`
+export function textoConfirmacionAjustada(fecha: string, minutos: number, telefono?: string | null): string {
+  return `Nuestro horario de llamadas es de 8:00 a. m. a 5:00 p. m. (almuerzo de 12:45 a 2:00 p. m.). Te proponemos el ${nombreDia(fecha)} a las ${horaLegible(minutos)}${alNumero(telefono) ? `, te llamaremos${alNumero(telefono)}` : ''} 🙌 ${TEXTO_OTRA_HORA}`
+}
+
+export function textoConfirmacionPorDefecto(fecha: string, minutos: number, telefono?: string | null): string {
+  return textoConfirmacion(fecha, minutos, telefono)
+}
+
+export function textoReprogramada(fecha: string, minutos: number, telefono?: string | null): string {
+  return `Listo, cambiamos tu llamada: te llamaremos${alNumero(telefono)} el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌`
+}
+
+export function textoRecordatorio(fecha: string, minutos: number, telefono?: string | null): string {
+  return `Te llamaremos${alNumero(telefono)} el ${nombreDia(fecha)} a las ${horaLegible(minutos)} 🙌 ${TEXTO_OTRA_HORA}`
+}
+
+/** Pregunta por el precio: nunca se da; lo cotiza el asesor. */
+export function textoPrecio(fecha: string): string {
+  return `Los precios y la cotización te los dará un asesor el ${nombreDia(fecha)} 🙌`
+}
+
+/** Quiere que lo llamen ya / hoy / hablar con una persona ahora. */
+export function textoLlamarYa(fecha: string): string {
+  return `Nuestro equipo atiende de lunes a viernes desde las 8:00 a. m. El ${nombreDia(fecha)} un asesor se comunicará contigo.`
+}
+
+export function textoNoLlamada(fecha: string): string {
+  return `Entendido, no te llamaremos. El ${nombreDia(fecha)} desde las 8:00 a. m. un asesor te escribirá por este chat 🙌`
+}
+
+export const TEXTO_CANCELADO = 'Entendido, gracias por avisarnos. Si más adelante necesitas algo, escríbenos por aquí 🙌'
+
+export const TEXTO_INSULTO = 'Lamentamos la molestia. Queremos ayudarte.'
+
+export const TEXTO_OTRO_IDIOMA = '¡Hola! Te atendemos en español 🙂'
+
+/** La IA no pudo responder una pregunta a mitad del flujo. */
+export function textoPreguntaParaAsesor(fecha: string): string {
+  return `Esa consulta te la responde un asesor el ${nombreDia(fecha)}.`
 }
 
 /** Resumen de una línea para notas y el panel. */

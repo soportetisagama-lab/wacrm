@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { engineSendText } from '@/lib/flows/meta-send'
 import { NOT_LEAD_REPLIED_SUMMARY } from '@/lib/ai/defaults'
 import { asesorReal } from './perfil-sin-numero'
+import { findeEnCurso } from '@/lib/finde-llamada/bot'
 import {
   answersPendingQuestion,
   isAcknowledgement,
@@ -33,6 +34,12 @@ export async function routeAcknowledgement(args: {
 }): Promise<'acknowledged' | null> {
   try {
     if (!isAcknowledgement(args.text, args.isSticker)) return null
+    // Flujo de fin de semana a medias (lib/finde-llamada): un "ok" o
+    // "gracias" lo responde el flujo (repregunta lo pendiente), no la
+    // despedida; un sticker no corta el flujo ni recibe respuesta.
+    if (await findeEnCurso(args.db, args.accountId, args.contactId)) {
+      return args.isSticker ? 'acknowledged' : null
+    }
     // "si" / "ok" in answer to a question we just asked is an answer, not a goodbye.
     if (!args.isSticker && (await answersPendingQuestion(args.db, args.conversationId, args.text))) {
       return null

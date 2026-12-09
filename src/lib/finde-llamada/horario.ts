@@ -173,14 +173,28 @@ const VAGAS =
  * `vaga` para "cuando puedan", "cualquier hora"…, y `nada` si no
  * reconoce ninguna hora (entonces se consulta a la IA).
  */
-export function interpretarHora(texto: string): HoraInterpretada {
+export function interpretarHora(texto: string, opciones: { esperaHora?: boolean } = {}): HoraInterpretada {
   const t = normalizar(texto)
   if (!t) return { tipo: 'nada' }
+  // Respuesta a "¿a qué hora…?" con solo el número: "10", "3".
+  if (opciones.esperaHora) {
+    const solo = t.match(/^(?:a las |las )?(\d{1,2})[.!]?$/)
+    if (solo) {
+      const h = Number(solo[1])
+      if (h >= 1 && h <= 23) return { tipo: 'hora', minutos: (h >= 1 && h <= 7 ? h + 12 : h) * 60 }
+    }
+  }
+  // "miércoles 11": el número pegado al día es la hora (no "viernes 12 de diciembre").
+  const conDia = t.match(/\b(?:lunes|martes|miercoles|jueves|viernes)\s+(\d{1,2})(?![\d:./])(?!\s*(?:de\b|del\b))/)
+  if (conDia && !/\d\s*(?::|\.|h\b|am|pm|a\.? ?m|p\.? ?m)/.test(t.slice((conDia.index ?? 0) + conDia[0].length - 2))) {
+    const h = Number(conDia[1])
+    if (h >= 1 && h <= 23) return { tipo: 'hora', minutos: (h >= 1 && h <= 7 ? h + 12 : h) * 60 }
+  }
 
   // "a las 10", "10:30", "10 y media", "3 pm", "4 de la tarde". Un número
   // suelto sin "a las", minutos ni sufijo no es una hora ("tengo 2 locales").
   const re =
-    /(\b(?:a las|a la|las|tipo|como a las|a eso de las|desde las|para las)\s+)?\b(\d{1,2})(?:\s*(?::|\.|h)\s*(\d{2})|\s+y\s+(media|cuarto|\d{1,2}))?\s*(a\.?\s?m\b\.?|p\.?\s?m\b\.?|hrs?\b|horas\b|de la manana|de la tarde|de la noche)?(?![\d/])/g
+    /(\b(?:a las|a la|las|tipo|como a las|a eso de las|desde las|para las|despues de las|antes de las)\s+)?\b(\d{1,2})(?:\s*(?::|\.|h)\s*(\d{2})|\s+y\s+(media|cuarto|\d{1,2}))?\s*(a\.?\s?m\b\.?|p\.?\s?m\b\.?|hrs?\b|horas\b|de la manana|de la tarde|de la noche)?(?![\d/])/g
   let m: RegExpExecArray | null
   while ((m = re.exec(t)) !== null) {
     const conPrefijo = Boolean(m[1])
@@ -197,7 +211,10 @@ export function interpretarHora(texto: string): HoraInterpretada {
     } else if (horas >= 1 && horas <= 7) {
       horas += 12
     }
-    return { tipo: 'hora', minutos: horas * 60 + min }
+    // "después de las 4" → 4:30; "antes de las 10" → 9:30.
+    const antes = t.slice(0, m.index + (m[1]?.length ?? 0))
+    const ajuste = /despues de (las? )?$/.test(antes) ? 30 : /antes de (las? )?$/.test(antes) ? -30 : 0
+    return { tipo: 'hora', minutos: horas * 60 + min + ajuste }
   }
 
   for (const [patron, minutos] of FRANJAS) {
@@ -205,6 +222,58 @@ export function interpretarHora(texto: string): HoraInterpretada {
   }
   if (VAGAS.test(t)) return { tipo: 'vaga' }
   return { tipo: 'nada' }
+}
+
+const DIAS_HABILES: readonly [RegExp, number][] = [
+  [/\blunes\b/g, 1],
+  [/\bmartes\b/g, 2],
+  [/\bmiercoles\b/g, 3],
+  [/\bjueves\b/g, 4],
+  [/\bviernes\b/g, 5],
+]
+
+/**
+ * Día hábil que pide el cliente (1 = lunes … 5 = viernes), o null.
+ * "el lunes no puedo, el martes" → martes: se descarta el día seguido de
+ * "no puedo" / "no"; si quedan varios, el último que dijo. "mañana"
+ * dicho un domingo es el lunes.
+ */
+export function diaPedido(texto: string, ahora: Date): number | null {
+  const t = normalizar(texto)
+  const menciones: { dia: number; pos: number; negado: boolean }[] = []
+  for (const [re, dia] of DIAS_HABILES) {
+    for (const m of t.matchAll(re)) {
+      const pos = m.index ?? 0
+      const despues = t.slice(pos + m[0].length, pos + m[0].length + 20)
+      const antes = t.slice(Math.max(0, pos - 12), pos)
+      const negado = /^\s*(no\b|tampoco|imposible|estoy ocupad|no puedo)/.test(despues) || /\bno (puedo )?(el )?$/.test(antes)
+      menciones.push({ dia, pos, negado })
+    }
+  }
+  const validas = menciones.filter((x) => !x.negado).sort((a, b) => a.pos - b.pos)
+  if (validas.length) return validas[validas.length - 1].dia
+  if (/\bmanana\b/.test(t) && !/\b(de|en|por|la) manana\b/.test(t) && partesLima(ahora).diaSemana === 0) return 1
+  return null
+}
+
+/**
+ * Fecha ("AAAA-MM-DD") del día hábil pedido: el primero que cae ese día
+ * desde el día normal de la llamada (diaLlamada). Si es feriado, el
+ * siguiente hábil.
+ */
+export function fechaDelDiaPedido(
+  ahora: Date,
+  dia: number,
+  esFeriado: (fecha: string) => boolean = () => false,
+): string {
+  let fecha = diaLlamada(ahora, esFeriado)
+  for (let i = 0; i < 7 && diaSemanaDe(fecha) !== dia; i++) fecha = sumarDias(fecha, 1)
+  for (let i = 0; i < 14; i++) {
+    const ds = diaSemanaDe(fecha)
+    if (ds >= 1 && ds <= 5 && !esFeriado(fecha)) return fecha
+    fecha = sumarDias(fecha, 1)
+  }
+  return fecha
 }
 
 /**

@@ -87,7 +87,9 @@ import { attentionFields } from "@/lib/conversations/attention";
 import { canAssignAgentToConversation } from "@/lib/conversations/assignee-guard";
 import { asesorReal } from "@/lib/conversations/perfil-sin-numero";
 import { conservarNotasDerivacion, programarDerivacionAuto } from "@/lib/derivacion-auto";
+import { isAcknowledgement } from "@/lib/line-transfer-outbound";
 import {
+  ahoraFinde,
   iniciarFindeSiToca,
   responderFindeSiToca,
   type AvisoPeru,
@@ -3769,6 +3771,22 @@ export async function dispatchInboundToFlows(
       input.conversationId,
     );
     if (!isConversationBotEligible(conversationGate)) {
+      // Fin de semana: el cliente que vuelve a un chat con asesor (que no
+      // escribió en las últimas 24 h) recibe el mismo flujo de fin de
+      // semana; la llamada queda asignada a su asesor (lib/finde-llamada).
+      // Solo con contenido real: una reacción, un sticker o un "gracias"
+      // al asesor no abren el flujo.
+      const conContenido =
+        input.message.kind === "text" &&
+        (Boolean(input.message.audio) ||
+          input.message.isImageMessage === true ||
+          (input.message.text.trim() !== "" && !isAcknowledgement(input.message.text, false)));
+      if (conContenido && ahoraFinde() && !(await hasRecentHumanReply(db, input.conversationId))) {
+        const deps = findeDeps(db, input);
+        const finde =
+          (await responderFindeSiToca(db, input, deps)) ?? (await iniciarFindeSiToca(db, input, deps));
+        if (finde?.consumed) return finde;
+      }
       return { consumed: false, outcome: "no_match" };
     }
     // Flujo de fin de semana en curso (lib/finde-llamada): la respuesta

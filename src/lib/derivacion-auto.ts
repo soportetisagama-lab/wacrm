@@ -182,6 +182,13 @@ export function notaEsperaAsesor(nombre: string): string {
  * el bot se despidió y quedó en pausa en ese chat. Mientras siga la nota y
  * la IA apagada en el chat, el bot no responde.
  */
+/**
+ * Notas del flujo de fin de semana para el asesor (lib/finde-llamada:
+ * "prefiere WhatsApp", otra línea, datos al cerrar el lunes). Los traspasos
+ * las conservan.
+ */
+export const NOTA_FINDE_PREFIJO = 'Fin de semana:'
+
 export const NOTA_EXTRANJERO_FUERA_PERU =
   'Extranjero fuera de Perú: el cliente dijo que no está en Perú; el bot se despidió y quedó en pausa. Va a ATC.'
 
@@ -199,6 +206,7 @@ export function conservarNotasDerivacion(anterior: string | null | undefined, nu
         l === NOTA_RECLASIFICADA ||
         l === NOTA_RECLASIFICADA_SIN_ALERTA ||
         l.startsWith(NOTA_PLANTILLA_PREFIJO) ||
+        l.startsWith(NOTA_FINDE_PREFIJO) ||
         l === NOTA_EN_COLA ||
         l === NOTA_EN_TURNO ||
         l === NOTA_EN_ESPERA,
