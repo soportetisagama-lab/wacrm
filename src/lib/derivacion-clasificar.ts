@@ -109,8 +109,11 @@ export function buildClasificarPrompt(businessContext?: string | null): string {
       'También es "lead" quien quiere visitar la planta, la fábrica, el taller, la tienda o el showroom de la empresa, ' +
       'o agendar una visita o cita para ver productos o trabajos: es un posible cliente, nunca "proveedor" ni "otro_tema". ' +
       'La conversación puede tener uno o dos mensajes: con poca información, es "lead". ' +
-      'La ubicación dentro de Perú nunca lo vuelve "atc": un cliente de Lima, Callao o de provincia que consulta por ' +
-      'productos o proyectos es "lead", aunque el bot le haya dicho que no atiende su zona. ' +
+      'Esta empresa solo atiende Lima Metropolitana y el Callao: un cliente de cualquier distrito de Lima o del Callao ' +
+      '(Callao, Bellavista, La Perla, La Punta, Carmen de la Legua, Ventanilla, Mi Perú) es "lead". ' +
+      'Si el cliente dijo claramente que el proyecto, la obra o la entrega es en provincia (fuera de Lima Metropolitana ' +
+      'y del Callao, por ejemplo Arequipa, Piura, Huancayo o Ica), es "atc" con motivo "otro_tema". ' +
+      'Si no dijo dónde es o no está claro, es "lead". ' +
       'Los audios del cliente que llegaron vacíos, en silencio o con ruido NO aparecen en la conversación: son fallas ' +
       'de la grabación o de la transcripción y nunca cuentan como spam. Si ves "[audio sin contenido]" o frases de ' +
       'subtítulos de videos ("Subtítulos realizados por la comunidad de Amara.org", "Gracias por ver el video", ' +

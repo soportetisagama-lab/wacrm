@@ -167,7 +167,10 @@ describe('buildClasificarPrompt: clientes que no son proveedores', () => {
     expect(p).toMatch(/remodele/)
     expect(p).toMatch(/razón social/)
   })
-  it('la ubicación dentro de Perú (Lima, Callao o provincia) nunca lo vuelve atc', () => {
-    expect(buildClasificarPrompt()).toMatch(/Lima, Callao o de provincia/)
+  it('Castor: Lima y Callao son lead; provincia va a ATC (otro_tema); sin ubicación, lead', () => {
+    const p = buildClasificarPrompt()
+    expect(p).toMatch(/del Callao[\s\S]*es "lead"/)
+    expect(p).toMatch(/en provincia[\s\S]*"atc" con motivo "otro_tema"/)
+    expect(p).toMatch(/Si no dijo dónde es o no está claro, es "lead"/)
   })
 })
