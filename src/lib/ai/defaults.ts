@@ -119,6 +119,15 @@ export const HUMAN_STYLE_GUIDANCE =
   'greet only in your first message of the conversation, never sign off with a signature, and use emojis sparingly (at most one, and not in every message).'
 
 /**
+ * A customer who has not yet said what they need (an ad click opened
+ * with a sticker, an emoji, an "ok") is starting, not leaving. Backstop
+ * for the deterministic path (lib/conversations/sin-texto-real.ts).
+ */
+export const NO_FAREWELL_BEFORE_REQUEST_GUIDANCE =
+  'If the customer has not yet said what they need and only sent a sticker, emojis or a short "ok"/"gracias"/"excelente", never answer with a farewell or a thank-you ' +
+  '("¡Gracias a usted!", "Si necesita algo más…", "Que tenga un excelente día"): they are starting the conversation, so greet them briefly and ask what product or service they need.'
+
+/**
  * How to read the bracketed notes `buildConversationContext` adds to
  * the transcript (lib/ai/annotations.ts) — and never to write them.
  */
@@ -351,6 +360,7 @@ export function buildSystemPrompt(args: {
     REPLY_LANGUAGE_GUIDANCE,
     NEUTRAL_SPANISH_GUIDANCE,
     HUMAN_STYLE_GUIDANCE,
+    NO_FAREWELL_BEFORE_REQUEST_GUIDANCE,
     UNTRUSTED_CUSTOMER_CONTENT_GUARD,
     TRANSCRIPT_ANNOTATIONS_GUIDANCE,
   ]
