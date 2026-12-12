@@ -7,6 +7,7 @@ import {
 import { attentionFields } from '@/lib/conversations/attention'
 import { canAssignAgentToConversation } from '@/lib/conversations/assignee-guard'
 import { asesorReal, esPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
+import { conversacionSinTextoReal, PREGUNTA_SIN_TEXTO_REAL } from '@/lib/conversations/sin-texto-real'
 import { derivacionConIaActiva } from '@/lib/derivacion-con-ia'
 import { conservarNotasDerivacion, programarDerivacionAuto } from '@/lib/derivacion-auto'
 import { AiError, type AiConfig, type GenerateResult } from './types'
@@ -926,6 +927,24 @@ export async function runAutoReplyNow(
     // when vision is on — no attempt needed there, piece (b) already
     // persisted the Storage copy synchronously in the webhook before
     // this dispatch ever ran).
+    // The customer still hasn't said what they need — everything they
+    // sent is a sticker, emojis or an "ok/gracias" (typical of a
+    // Click-to-WhatsApp ad opened with a sticker). Never a farewell or a
+    // thank-you: one fixed question asking what they need, no model call,
+    // not counted against the cap; silence if it was the last thing sent.
+    if (!audio && !isImageMessage && (await conversacionSinTextoReal(db, conversationId))) {
+      if (!(await lastBusinessMessageIs(db, conversationId, PREGUNTA_SIN_TEXTO_REAL))) {
+        await engineSendText({
+          accountId,
+          userId: configOwnerUserId,
+          conversationId,
+          contactId,
+          text: PREGUNTA_SIN_TEXTO_REAL,
+        })
+      }
+      return
+    }
+
     if (!isTextMessage) {
       let transcript: string | null = null
       // Both flags are required together — an enabled switch with no
