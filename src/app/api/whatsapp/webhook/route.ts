@@ -45,6 +45,12 @@ import {
 import { asesorReal, asignarPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
 import { routeInboundAfterOutboundTransfer } from '@/lib/line-transfer-outbound'
 import { routeAcknowledgement } from '@/lib/conversations/acknowledgement'
+import {
+  conversacionSinTextoReal,
+  conversacionVieneDeAnuncio,
+  esTextoSinContenido,
+  negocioEscribioReciente,
+} from '@/lib/conversations/sin-texto-real'
 import { routeExtranjeroFueraDePeru } from '@/lib/extranjero-fuera-peru'
 import { persistInboundImage } from '@/lib/ai/inbound-image'
 import { persistInboundMedia } from '@/lib/whatsapp/inbound-media'
@@ -2014,6 +2020,26 @@ async function processMessage(
         })
       : null
 
+  // Contacto que todavía no dijo qué necesita: todo lo que mandó es un
+  // sticker, emojis o un "ok/gracias" (lib/conversations/sin-texto-real).
+  // No recibe la despedida (routeAcknowledgement lo deja pasar); si viene
+  // de un anuncio y aún no se le escribió, recibe la bienvenida del flujo
+  // de entrada aunque no sea su primer mensaje. La derivación automática
+  // lo espera salvo que venga de un anuncio (más abajo).
+  const esSinTextoUtil =
+    message.type === 'sticker' ||
+    (message.type === 'text' && esTextoSinContenido(message.text?.body))
+  const sinTextoReal = esSinTextoUtil
+    ? await conversacionSinTextoReal(supabaseAdmin(), conversation.id)
+    : false
+  const sinTextoVieneDeAnuncio = sinTextoReal
+    ? Boolean(message.referral) || (await conversacionVieneDeAnuncio(supabaseAdmin(), conversation.id))
+    : false
+  const bienvenidaPorAnuncio =
+    !isFirstInboundMessage &&
+    sinTextoVieneDeAnuncio &&
+    !(await negocioEscribioReciente(supabaseAdmin(), conversation.id))
+
   // Any other chat the bot owns: a plain "gracias" / "ok" / sticker gets
   // a short farewell (at most twice a day), never the welcome menu again
   // (lib/conversations/acknowledgement.ts).
@@ -2067,7 +2093,7 @@ async function processMessage(
                 // so this is naturally false for one.
                 isImageMessage: message.type === 'image',
               },
-        isFirstInboundMessage,
+        isFirstInboundMessage: isFirstInboundMessage || bienvenidaPorAnuncio,
       })
   const flowConsumed = flowResult.consumed
   // Welcome menu sent for an opening message that already asked
@@ -2107,10 +2133,14 @@ async function processMessage(
   // chat que ya tiene asesor no se toca (soloSinAsesor), salvo el perfil
   // "@" de los chats sin número: al llegar el número se deriva. Un número
   // extranjero espera a que el bot termine sus preguntas (se deriva en el
-  // traspaso), para que la IA decida bien entre asesor y ATC.
+  // traspaso), para que la IA decida bien entre asesor y ATC. Un contacto
+  // que solo mandó stickers, emojis u "ok" (sin texto real) y no viene de
+  // un anuncio espera: se deriva cuando escriba algo real o mande audio,
+  // foto, etc. Si viene de un anuncio se deriva como siempre.
   const telefonoDerivacion = promotedPhone ?? contactRecord.phone
   if (
     !derivedFromPhone &&
+    !(sinTextoReal && !sinTextoVieneDeAnuncio) &&
     !esNumeroExtranjero(telefonoDerivacion) &&
     numeroSeDerivara(telefonoDerivacion)
   ) {

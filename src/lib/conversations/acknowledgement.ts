@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { engineSendText } from '@/lib/flows/meta-send'
 import { NOT_LEAD_REPLIED_SUMMARY } from '@/lib/ai/defaults'
 import { asesorReal } from './perfil-sin-numero'
+import { conversacionSinTextoReal } from './sin-texto-real'
 import {
   answersPendingQuestion,
   isAcknowledgement,
@@ -37,6 +38,10 @@ export async function routeAcknowledgement(args: {
     if (!args.isSticker && (await answersPendingQuestion(args.db, args.conversationId, args.text))) {
       return null
     }
+    // Still hasn't said what they need (an ad click opened with a sticker,
+    // an emoji, an "ok"): not a goodbye. The welcome flow / the assistant
+    // ask what they need instead (lib/conversations/sin-texto-real.ts).
+    if (await conversacionSinTextoReal(args.db, args.conversationId)) return null
 
     const { data: conv } = await args.db
       .from('conversations')
