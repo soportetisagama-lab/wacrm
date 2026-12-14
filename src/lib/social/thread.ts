@@ -32,26 +32,53 @@ export async function findOrCreateSocialContact(
       .eq('channel_user_id', senderId)
       .maybeSingle()
 
-  const { data: existing } = await lookup()
-  if (existing) return { contact: existing, wasCreated: false }
+  const label = CHANNEL_LABEL[channel]
+  const placeholderName = `Usuario de ${label}`
 
   // Graph profile lookup is Meta-only; TikTok webhooks carry no name, so
   // a TikTok contact starts as "Usuario de TikTok" (editable by the team).
-  let profile = null
-  if (isMetaSocialChannel(channel)) {
+  const loadProfile = async () => {
+    if (!isMetaSocialChannel(channel)) return null
     try {
-      profile = await fetchSocialProfile({
+      return await fetchSocialProfile({
         channel: channel,
         userId: senderId,
         accessToken: decrypt(config.access_token),
       })
     } catch {
-      profile = null
+      return null
     }
   }
-  const label = CHANNEL_LABEL[channel]
+
+  const { data: existing } = await lookup()
+  if (existing) {
+    // Contacts created before Meta approved profile access kept the
+    // placeholder name and no photo: retry the lookup until it works.
+    const needsName = existing.name === placeholderName
+    const needsAvatar = !existing.avatar_url
+    if (!needsName && !needsAvatar) return { contact: existing, wasCreated: false }
+    const fresh = await loadProfile()
+    const freshName =
+      fresh?.name || (fresh?.username ? `@${fresh.username}` : null) || null
+    const patch: Record<string, string> = {}
+    if (needsName && freshName) patch.name = freshName
+    if (needsAvatar && fresh?.avatarUrl) patch.avatar_url = fresh.avatarUrl
+    if (needsName && fresh?.username && !existing.channel_username) {
+      patch.channel_username = fresh.username
+    }
+    if (Object.keys(patch).length === 0) return { contact: existing, wasCreated: false }
+    const { data: updated } = await db
+      .from('contacts')
+      .update(patch)
+      .eq('id', existing.id)
+      .select()
+      .single()
+    return { contact: updated ?? { ...existing, ...patch }, wasCreated: false }
+  }
+
+  const profile = await loadProfile()
   const name =
-    profile?.name || (profile?.username ? `@${profile.username}` : null) || `Usuario de ${label}`
+    profile?.name || (profile?.username ? `@${profile.username}` : null) || placeholderName
 
   const { data: created, error } = await db
     .from('contacts')
@@ -62,6 +89,7 @@ export async function findOrCreateSocialContact(
       channel: channel,
       channel_user_id: senderId,
       channel_username: profile?.username ?? null,
+      avatar_url: profile?.avatarUrl ?? null,
       name,
     })
     .select()
