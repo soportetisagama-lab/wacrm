@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { CHANNEL_LABEL, isMetaSocialChannel, type SocialChannel } from '@/lib/channels/types'
+import { isStoredSocialAvatar, shouldRetryProfile, storeSocialAvatar } from './avatar'
 import { fetchSocialProfile } from './graph'
 import type { SocialConfigRow } from './send'
 
@@ -50,19 +51,36 @@ export async function findOrCreateSocialContact(
     }
   }
 
+  // Copies the Meta photo into our bucket in the background: the reply to
+  // the customer never waits for the download.
+  const syncAvatar = (contactId: string, sourceUrl: string | null | undefined) => {
+    if (!sourceUrl) return
+    void storeSocialAvatar(db, contactId, sourceUrl)
+      .then(async (stored) => {
+        if (!stored) return
+        const { error } = await db.from('contacts').update({ avatar_url: stored }).eq('id', contactId)
+        if (error) console.error('[social avatar] contact update failed:', error.message)
+      })
+      .catch(() => {})
+  }
+
   const { data: existing } = await lookup()
   if (existing) {
     // Contacts created before Meta approved profile access kept the
-    // placeholder name and no photo: retry the lookup until it works.
+    // placeholder name and no photo; older photos point at Meta's
+    // expiring CDN. Retry the lookup, at most once a day per sender.
     const needsName = existing.name === placeholderName
-    const needsAvatar = !existing.avatar_url
+    const needsAvatar = !isStoredSocialAvatar(existing.avatar_url)
     if (!needsName && !needsAvatar) return { contact: existing, wasCreated: false }
+    if (!isMetaSocialChannel(channel) || !shouldRetryProfile(`${channel}:${senderId}`)) {
+      return { contact: existing, wasCreated: false }
+    }
     const fresh = await loadProfile()
+    if (needsAvatar) syncAvatar(existing.id, fresh?.avatarUrl)
     const freshName =
       fresh?.name || (fresh?.username ? `@${fresh.username}` : null) || null
     const patch: Record<string, string> = {}
     if (needsName && freshName) patch.name = freshName
-    if (needsAvatar && fresh?.avatarUrl) patch.avatar_url = fresh.avatarUrl
     if (needsName && fresh?.username && !existing.channel_username) {
       patch.channel_username = fresh.username
     }
@@ -77,6 +95,7 @@ export async function findOrCreateSocialContact(
   }
 
   const profile = await loadProfile()
+  if (isMetaSocialChannel(channel)) shouldRetryProfile(`${channel}:${senderId}`)
   const name =
     profile?.name || (profile?.username ? `@${profile.username}` : null) || placeholderName
 
@@ -89,7 +108,6 @@ export async function findOrCreateSocialContact(
       channel: channel,
       channel_user_id: senderId,
       channel_username: profile?.username ?? null,
-      avatar_url: profile?.avatarUrl ?? null,
       name,
     })
     .select()
@@ -103,6 +121,7 @@ export async function findOrCreateSocialContact(
     console.error('[social webhook] contact create failed:', error)
     return null
   }
+  syncAvatar(created.id, profile?.avatarUrl)
   return { contact: created, wasCreated: true }
 }
 
