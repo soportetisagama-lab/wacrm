@@ -71,7 +71,6 @@ export async function GET(request: Request) {
       .is('assigned_agent_id', null)
       .is('derivacion_pendiente_at', null)
       .in('status', ['open', 'pending'])
-      .eq('es_prueba', false)
       .order('derivado_auto_at', { ascending: true })
       .limit(200)
     if (sinAsignar.error) throw new Error(sinAsignar.error.message)
