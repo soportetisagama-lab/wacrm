@@ -29,7 +29,7 @@ function normalize(text: string): string {
 export function withNumberedOptions(body: string, rows: MenuRow[]): string {
   if (rows.length === 0) return body
   const lines = rows.map((r, i) => `${i + 1}. ${r.title}`)
-  const extra = `\n\nTambién puedes escribir el número o el nombre de la opción:\n${lines.join('\n')}`
+  const extra = `\n\nEscribe el número:\n${lines.join('\n')}`
   return body.length + extra.length <= META_BODY_MAX ? body + extra : body
 }
 
