@@ -326,6 +326,16 @@ export function canManageEstadoTags(role: AccountRole): boolean {
   return hasMinRole(role, 'admin');
 }
 
+/**
+ * Owner / admin: "Cambiar cuenta" — sign in as another member of the
+ * same account and come back with "Volver a administrador" (same as
+ * XLR8's cambiar_cuenta). Always enforced server-side in
+ * /api/account/switch, checked against the REAL admin's role.
+ */
+export function canSwitchAccount(role: AccountRole): boolean {
+  return hasMinRole(role, 'admin');
+}
+
 /** Owner only: irreversible destructive operations. */
 export function canDeleteAccount(role: AccountRole): boolean {
   return role === 'owner';

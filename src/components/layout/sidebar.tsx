@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useTotalUnread } from '@/hooks/use-total-unread';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import {
+  ArrowLeftRight,
   BarChart3,
   Bell,
   Bot,
@@ -34,7 +35,8 @@ import {
   Zap,
   Phone,
 } from 'lucide-react';
-import { hasMinRole, restrictedRoutesFor, type AccountRole } from '@/lib/auth/roles';
+import { canSwitchAccount, hasMinRole, restrictedRoutesFor, type AccountRole } from '@/lib/auth/roles';
+import { useAccountSwitchActive } from '@/hooks/use-account-switch';
 
 // Per-role icon + label for the role chip on the sidebar profile
 // card. The chip's colour comes from the line (--header-bg), not
@@ -124,6 +126,9 @@ interface NavItem {
   /** Explicit allow-list — when set, only these roles see the item
    *  (used where a rank can't express it, e.g. Mensajes). */
   roles?: readonly AccountRole[];
+  /** "Cambiar cuenta": owner/admin, or anyone while an admin is signed
+   *  in as them (so they can switch again). Enforced by /api/account/switch. */
+  switchAccount?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -152,6 +157,7 @@ const navItems: NavItem[] = [
 ];
 
 const bottomNavItems: NavItem[] = [
+  { href: '/cambiar-cuenta', labelKey: 'switchAccount', icon: ArrowLeftRight, switchAccount: true },
   { href: '/settings', labelKey: 'settings', icon: Settings, minRole: 'admin' },
 ];
 
@@ -174,6 +180,7 @@ export function Sidebar({ open = false, onClose, collapsed = false }: SidebarPro
   const { profile, profileLoading, account, accountRole, signOut, canEditSettings } = useAuth();
   const totalUnread = useTotalUnread();
   const unreadNotifications = useUnreadNotifications();
+  const switchActive = useAccountSwitchActive();
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
   // (the 017 signup trigger seeds it from `full_name`), so showing it
@@ -213,6 +220,9 @@ export function Sidebar({ open = false, onClose, collapsed = false }: SidebarPro
   // same convention as useCan/RequireRole — so an admin-only item
   // never flashes visible before we actually know the role.
   const isNavItemVisible = (item: NavItem) => {
+    if (item.switchAccount) {
+      return switchActive || (!profileLoading && !!accountRole && canSwitchAccount(accountRole));
+    }
     // Analista gets Panel + Mensajes only; Community Manager gets Panel +
     // Bandeja + Contactos (both keep Settings for their own profile).
     const allowed = restrictedRoutesFor(accountRole);
