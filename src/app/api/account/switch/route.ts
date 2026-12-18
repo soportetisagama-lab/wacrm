@@ -13,7 +13,7 @@
 import { NextResponse } from "next/server";
 
 import { supabaseAdmin } from "@/lib/flows/admin-client";
-import { SWITCH_MAX_AGE_S, checkSwitchTarget } from "@/lib/auth/account-switch";
+import { SWITCH_MAX_AGE_S, checkSwitchTarget, sameOrigin } from "@/lib/auth/account-switch";
 import {
   loadMember,
   resolveSwitchActor,
@@ -59,6 +59,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!sameOrigin(request)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   const actor = await resolveSwitchActor();
   if (!actor) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
