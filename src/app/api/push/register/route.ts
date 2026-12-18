@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { hasSwitchCookie } from "@/lib/auth/account-switch-server";
 
 // Saves this device's FCM token so the server can push to it later
 // (see src/lib/notifications/push-send.ts). Called by the app right
@@ -12,6 +13,12 @@ export async function POST(request: Request) {
     ctx = await getCurrentAccount();
   } catch (err) {
     return toErrorResponse(err);
+  }
+
+  // An admin signed in as another member must not register this device
+  // for that member's pushes.
+  if (await hasSwitchCookie()) {
+    return NextResponse.json({ error: "Not available while switched account" }, { status: 403 });
   }
 
   const body = await request.json().catch(() => null);

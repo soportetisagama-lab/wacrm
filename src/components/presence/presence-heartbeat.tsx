@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { isAccountSwitchActive } from "@/hooks/use-account-switch";
 import { HEARTBEAT_MS, IDLE_AFTER_MS, type StoredPresence } from "@/lib/presence";
 
 /**
@@ -32,6 +33,9 @@ export function PresenceHeartbeat() {
     // created — would make touch_presence raise "No account for caller"
     // and log a spurious error. The effect re-runs once accountId lands.
     if (!accountId) return;
+    // An admin signed in as another member ("Cambiar cuenta") must not
+    // make that member look connected.
+    if (isAccountSwitchActive()) return;
 
     const supabase = createClient();
     let cancelled = false;
