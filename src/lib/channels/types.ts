@@ -75,24 +75,56 @@ export function isWithinMessagingWindow(
 
 /**
  * Who can see Instagram/Messenger/TikTok chats. Mirrors the SQL helper
- * can_view_social_channel() in migration 080 (which is what actually
- * enforces it, through RLS): WhatsApp is never restricted here; social
- * channels are owner/admin only unless the account switched on
- * "Mostrar estos chats también a los asesores", in which case the normal
- * per-role conversation rules apply. Community Manager always sees
- * Instagram/Messenger (migration 084) and TikTok (migration 087).
+ * can_view_social_channel() (migration 103, which is what actually
+ * enforces it through RLS): WhatsApp is never restricted here. Asesores
+ * (agent) NEVER see social chats, even when one is assigned to them (the
+ * lead was derived to them and they serve it by WhatsApp in XLR8) and
+ * whatever "Mostrar estos chats también a los asesores" says. Every other
+ * role (owner, admin, gerencia, jefe_linea, atc, viewer, analista) sees
+ * them; Community Manager always sees Instagram/Messenger/TikTok.
+ * `showToAgents` is kept for the settings toggle but no longer opens
+ * social chats to Asesores.
  */
 export function canViewChannel(args: {
   channel: Channel
   role: string
-  showToAgents: boolean
+  showToAgents?: boolean
 }): boolean {
   if (args.channel === 'whatsapp') return true
-  if (args.role === 'owner' || args.role === 'admin') return true
-  // Community Manager works every social channel whatever the toggle says
-  // (migrations 084 and 087).
   if (args.role === 'community_manager') return isSocialChannel(args.channel)
-  return args.showToAgents
+  return isRoleAllowedSocialChats(args.role)
+}
+
+/**
+ * True for the roles that see Facebook/Instagram/TikTok chats (and the
+ * inbox "Canal" filter): everyone except the Asesor (agent). Unknown or
+ * missing role = no.
+ */
+export function isRoleAllowedSocialChats(role: string | null | undefined): boolean {
+  return !!role && role !== 'agent'
+}
+
+/**
+ * Client-side mirror for the inbox: true when a conversation/contact row
+ * may be shown to `role` (see canViewChannel). A role not loaded yet
+ * (null/'') hides nothing — RLS already decided what came back.
+ */
+export function canRoleSeeRow(role: string | null | undefined, row: { channel?: string | null } | null | undefined): boolean {
+  const channel = channelOf(row)
+  if (channel === 'whatsapp' || !role) return true
+  return canViewChannel({ channel, role })
+}
+
+/** Inbox channel filter: all, WhatsApp only, or Meta (Messenger + Instagram). */
+export type InboxChannelFilter = 'all' | 'whatsapp' | 'meta'
+
+export function matchesChannelFilter(
+  row: { channel?: string | null } | null | undefined,
+  filter: InboxChannelFilter,
+): boolean {
+  if (filter === 'all') return true
+  const channel = channelOf(row)
+  return filter === 'whatsapp' ? channel === 'whatsapp' : isMetaSocialChannel(channel)
 }
 
 /**

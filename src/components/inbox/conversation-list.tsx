@@ -1,7 +1,12 @@
 "use client";
 
 import { ChannelIcon } from "@/components/channels/channel-badge";
-import { channelOf } from "@/lib/channels/types";
+import {
+  channelOf,
+  isRoleAllowedSocialChats,
+  matchesChannelFilter,
+  type InboxChannelFilter,
+} from "@/lib/channels/types";
 import { memo, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -139,7 +144,7 @@ export function ConversationList({
   initialUnassignedOpen = false,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
-  const { user, isAgent } = useAuth();
+  const { user, isAgent, accountRole } = useAuth();
   // Etiqueta "📞 Llamar 10:00" (flujo de fin de semana, lib/finde-llamada):
   // llamadas de hoy aún sin hacer. Sin FINDE_LLAMADA no consulta más.
   const { llamadas: llamadasHoy } = useLlamadasHoy();
@@ -150,6 +155,16 @@ export function ConversationList({
     }
     return m;
   }, [llamadasHoy]);
+  // Canal filter (Todas / WhatsApp / Meta): every role except the Asesor,
+  // who only ever works WhatsApp chats (lib/channels/types).
+  const showChannelFilter = isRoleAllowedSocialChats(accountRole);
+  const [channelFilter, setChannelFilter] = useState<InboxChannelFilter>("all");
+  const activeChannelFilter: InboxChannelFilter = showChannelFilter ? channelFilter : "all";
+  const CHANNEL_FILTER_OPTIONS: { label: string; hint?: string; value: InboxChannelFilter }[] = useMemo(() => [
+    { label: t("channelAll"), value: "all" },
+    { label: t("channelWhatsapp"), value: "whatsapp" },
+    { label: t("channelMeta"), hint: t("channelMetaHint"), value: "meta" },
+  ], [t]);
 
   const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
@@ -468,6 +483,12 @@ export function ConversationList({
   const filtered = useMemo(() => {
     let result = conversations;
 
+    if (activeChannelFilter !== "all") {
+      result = result.filter((c) =>
+        matchesChannelFilter(c.channel ? c : c.contact, activeChannelFilter)
+      );
+    }
+
     if (filter === "unread") {
       result = result.filter((c) => c.unread_count > 0);
     } else if (filter === "stale") {
@@ -506,7 +527,7 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, filter, search, selectedTagIds, selectedCompany, selectedAgentId]);
+  }, [conversations, activeChannelFilter, filter, search, selectedTagIds, selectedCompany, selectedAgentId]);
 
   // Pinned conversations float to the top (most-recently-pinned first),
   // same as WhatsApp; everything else is re-sorted by latest activity on
@@ -657,6 +678,51 @@ export function ConversationList({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+
+          {showChannelFilter && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className={cn(
+                  "inline-flex max-w-40 items-center justify-center h-8 gap-1 px-3 text-xs font-medium rounded-full",
+                  embedded ? "hover:bg-muted" : "bg-card shadow-sm hover:bg-card/70",
+                  channelFilter !== "all"
+                    ? "text-primary"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span className="truncate">
+                  {channelFilter === "all"
+                    ? t("channel")
+                    : CHANNEL_FILTER_OPTIONS.find((o) => o.value === channelFilter)?.label}
+                </span>
+                <ChevronDown className="h-3 w-3 shrink-0" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                className="w-56 border-border bg-popover"
+              >
+                {CHANNEL_FILTER_OPTIONS.map((opt) => (
+                  <DropdownMenuItem
+                    key={opt.value}
+                    onClick={() => setChannelFilter(opt.value)}
+                    className={cn(
+                      "text-sm",
+                      channelFilter === opt.value
+                        ? "text-primary"
+                        : "text-popover-foreground"
+                    )}
+                  >
+                    <span className="flex flex-col">
+                      <span>{opt.label}</span>
+                      {opt.hint && (
+                        <span className="text-xs text-muted-foreground">{opt.hint}</span>
+                      )}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
 
           {tags.length > 0 && (
             <DropdownMenu>
