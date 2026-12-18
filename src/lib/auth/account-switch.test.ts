@@ -4,6 +4,7 @@ import { decrypt, encrypt } from '@/lib/whatsapp/encryption';
 import {
   SWITCH_FLAG_COOKIE,
   checkSwitchTarget,
+  sameOrigin,
   hasSwitchFlag,
   openSwitchPayload,
   sealSwitchPayload,
@@ -98,5 +99,24 @@ describe('checkSwitchTarget', () => {
     expect(checkSwitchTarget({ ...admin, status: 'inactive' }, agent, 'admin-1')).toBe('admin_inactive');
     expect(checkSwitchTarget(admin, admin, 'user-2')).toBe('target_is_admin_self');
     expect(checkSwitchTarget(admin, agent, 'user-2')).toBe('already_current');
+  });
+
+  it('never switches into a higher role (admin -> owner)', () => {
+    const owner: SwitchMember = { user_id: 'owner-1', account_id: 'acc-1', account_role: 'owner', status: 'active' };
+    const otherAdmin: SwitchMember = { ...admin, user_id: 'admin-2' };
+    expect(checkSwitchTarget(admin, owner, 'admin-1')).toBe('target_outranks');
+    expect(checkSwitchTarget(admin, otherAdmin, 'admin-1')).toBeNull();
+    expect(checkSwitchTarget(owner, admin, 'owner-1')).toBeNull();
+    expect(checkSwitchTarget(admin, { ...agent, account_role: null }, 'admin-1')).toBe('target_outranks');
+  });
+});
+
+describe('sameOrigin', () => {
+  const req = (h: Record<string, string>) => new Request('https://app.test/api/account/switch', { method: 'POST', headers: h });
+  it('accepts same host or no Origin, rejects others', () => {
+    expect(sameOrigin(req({ host: 'app.test', origin: 'https://app.test' }))).toBe(true);
+    expect(sameOrigin(req({ host: 'app.test' }))).toBe(true);
+    expect(sameOrigin(req({ host: 'app.test', origin: 'https://evil.test' }))).toBe(false);
+    expect(sameOrigin(req({ host: 'internal:3000', 'x-forwarded-host': 'app.test', origin: 'https://app.test' }))).toBe(true);
   });
 });
