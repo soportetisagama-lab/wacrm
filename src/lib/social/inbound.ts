@@ -47,7 +47,16 @@ import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import { sendPushToUser } from '@/lib/notifications/push-send'
 import { storeInboundMediaCopy } from '@/lib/whatsapp/inbound-media'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
-import { CHANNEL_LABEL, canViewChannel, type SocialChannel } from '@/lib/channels/types'
+import { CHANNEL_LABEL, canViewChannel, isMetaSocialChannel, type SocialChannel } from '@/lib/channels/types'
+import { asesorReal, asignarPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
+import {
+  derivacionConfigurada,
+  esNumeroExtranjero,
+  numeroSeDerivara,
+  programarDerivacionAuto,
+  programarDerivacionExtranjero,
+  programarReclasificacionAtc,
+} from '@/lib/derivacion-auto'
 import { matchNumberedReply } from './interactive'
 import {
   attachmentPreview,
@@ -447,6 +456,33 @@ export async function processSocialEvent(db: SupabaseClient, event: SocialInboun
     }
   }
 
+  // ---- Derivación automática (Facebook / Instagram) -------------------
+  // Mismas reglas que WhatsApp (lib/derivacion-auto.ts), con el celular
+  // que el cliente escribió. Sin celular ni asesor: al perfil "@" (como
+  // WhatsApp sin número) y el bot sigue pidiéndolo; al llegar el número
+  // se deriva. Va antes de la salida temprana de abajo: el número recién
+  // escrito también se deriva.
+  if (event.kind === 'message' && isMetaSocialChannel(event.channel)) {
+    const savedPhone = 'contact_phone' in contact ? ((contact.contact_phone as string | null) ?? null) : null
+    const telefono = savedPhone || typedPhone
+    if (!telefono) {
+      if (!conversation.assigned_agent_id && derivacionConfigurada()) {
+        await asignarPerfilSinNumero(db, { accountId, conversationId: conversation.id })
+      }
+    } else if (numeroSeDerivara(telefono)) {
+      const texto = (contentText ?? '').trim()
+      if (!esNumeroExtranjero(telefono)) {
+        programarDerivacionAuto(db, conversation.id, { soloSinAsesor: true })
+      } else if (texto) {
+        // Extranjero: se deriva a un asesor cuando confirma que es para Perú.
+        programarDerivacionExtranjero(db, conversation.id)
+      }
+      if (texto) {
+        programarReclasificacionAtc(db, conversation.id, { accountId, texto })
+      }
+    }
+  }
+
   if (handoffDoneFromPhone) {
     await emitMessageReceived()
     return
@@ -570,7 +606,8 @@ export async function handOffIfUnanswered(
     .select('assigned_agent_id, unread_count')
     .eq('id', conversationId)
     .maybeSingle()
-  if ((conv as { assigned_agent_id?: string | null } | null)?.assigned_agent_id) return false
+  // El perfil "@" (chat sin número) cuenta como sin asesor.
+  if (await asesorReal(db, (conv as { assigned_agent_id?: string | null } | null)?.assigned_agent_id)) return false
 
   const summary = `El bot no pudo atender este chat de ${CHANNEL_LABEL[config.channel]}. Atiéndelo un asesor.`
   const phoneState = await loadContactPhoneState(db, contactId)

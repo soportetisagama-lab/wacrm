@@ -353,3 +353,103 @@ export function verificadorPeruOpenAi(db: SupabaseClient): VerificadorPeru {
     }
   }
 }
+
+// ============================================================
+// Resumen del pedido para el lead de XLR8 (chats de Facebook e Instagram,
+// lib/derivacion-auto.ts): una frase corta con lo que quiere el cliente,
+// que va en la descripción del lead para que el asesor lo contacte por
+// WhatsApp. Solo OpenAI. Nunca lleva precios ni números de teléfono.
+// Si OpenAI no responde, se arma un resumen con los mensajes del cliente.
+// ============================================================
+
+const TOOL_RESUMEN = 'resumir_pedido'
+
+/** Largo máximo del resumen que va en la descripción del lead. */
+export const RESUMEN_MAX = 250
+
+/** Resumidor inyectable (los tests lo mockean). Nunca debe lanzar; '' = sin resumen. */
+export type ResumidorPedido = (input: { accountId: string; conversationId: string }) => Promise<string>
+
+const SCHEMA_RESUMEN = {
+  type: 'object',
+  properties: {
+    resumen: {
+      type: 'string',
+      description: 'Una sola frase corta en español con lo que quiere el cliente (producto o servicio y detalles clave).',
+    },
+  },
+  required: ['resumen'],
+  additionalProperties: false,
+} as const
+
+export function buildResumenPrompt(): string {
+  return [
+    'Recibes la conversación entre un cliente y el bot de una empresa. Escribe UNA sola frase corta (máximo 25 palabras) ' +
+      'para un asesor de ventas con lo que quiere el cliente: producto o servicio y los detalles clave que dio (medidas, ' +
+      'cantidad, distrito, uso). Empieza con "Cliente" o con lo que pide, por ejemplo "Cotización de mesa de trabajo de ' +
+      '2 m para restaurante en SJL". No incluyas precios, montos, descuentos ni números de teléfono. No inventes datos. ' +
+      'Si el cliente aún no dijo qué quiere, escribe "Consulta general". Responde siempre llamando a la tool con `resumen`.',
+    UNTRUSTED_CUSTOMER_CONTENT_GUARD,
+  ].join('\n\n')
+}
+
+/** Quita precios, montos y números largos del texto (nunca van en el lead). */
+export function quitarPrecios(texto: string): string {
+  return texto
+    .replace(/(?:S\/\.?|US\$|\$|USD|PEN)\s*\d[\d.,]*/gi, '')
+    .replace(/\d[\d.,]*\s*(?:soles|sol|d[oó]lares|usd|pen)\b/gi, '')
+    .replace(/\b(?:precio|costo|monto)s?\b\s*(?:de|:)?\s*\d[\d.,]*/gi, '')
+}
+
+/** Resumen listo para el lead: sin precios ni teléfonos, en una línea y recortado. */
+export function limpiarResumen(texto: string | null | undefined): string {
+  const limpio = quitarPrecios(ocultarNumeros(texto ?? ''))
+    .replace(/\[número\]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .trim()
+  if (limpio.length <= RESUMEN_MAX) return limpio
+  return `${limpio.slice(0, RESUMEN_MAX - 1).trimEnd()}…`
+}
+
+/** Resumen de respaldo (sin IA): los mensajes de texto del cliente, unidos. */
+export function resumenDeRespaldo(lineas: readonly LineaConversacion[]): string {
+  const textos = lineas.filter((l) => l.de === 'Cliente').map((l) => l.texto.trim()).filter(Boolean)
+  return limpiarResumen(textos.join('. '))
+}
+
+/** Resumidor real: OpenAI con la configuración de IA de la cuenta. Nunca lanza. */
+export function resumidorPedidoOpenAi(db: SupabaseClient): ResumidorPedido {
+  return async ({ accountId, conversationId }) => {
+    let lineas: LineaConversacion[] = []
+    try {
+      lineas = (await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)).lineas
+      if (!lineas.some((l) => l.de === 'Cliente')) return ''
+      const config = await loadAiConfig(db, accountId)
+      if (!config || config.provider !== 'openai') return resumenDeRespaldo(lineas)
+      const result = await generateOpenAiStructured({
+        apiKey: config.apiKey,
+        model: config.model,
+        systemPrompt: buildResumenPrompt(),
+        messages: [{ role: 'user', content: armarTranscripcion(lineas, false) }],
+        timeoutMs: CLASIFICAR_TIMEOUT_MS,
+        schema: SCHEMA_RESUMEN as unknown as Record<string, unknown>,
+        toolName: TOOL_RESUMEN,
+        temperature: CLASIFICAR_TEMPERATURA,
+      })
+      void logAiUsage(db, {
+        accountId,
+        conversationId,
+        mode: 'context_classification',
+        provider: config.provider,
+        model: config.model,
+        usage: result.usage,
+      })
+      const raw = result.data && typeof result.data === 'object' ? (result.data as { resumen?: unknown }).resumen : ''
+      return limpiarResumen(typeof raw === 'string' ? raw : '') || resumenDeRespaldo(lineas)
+    } catch (err) {
+      console.error(LOG, 'resumen del pedido falló:', err instanceof Error ? err.message : err, { conversationId })
+      return resumenDeRespaldo(lineas)
+    }
+  }
+}

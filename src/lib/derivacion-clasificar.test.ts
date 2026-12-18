@@ -16,6 +16,10 @@ import {
   CLASIFICAR_TIMEOUT_MS,
   lineasDeMensajes,
   soloSaludoYAudiosVacios,
+  limpiarResumen,
+  resumenDeRespaldo,
+  resumidorPedidoOpenAi,
+  RESUMEN_MAX,
 } from './derivacion-clasificar'
 
 const loadAiConfigMock = vi.mocked(loadAiConfig)
@@ -174,5 +178,53 @@ describe('buildClasificarPrompt: clientes que no son proveedores', () => {
     expect(p).toMatch(/Si no dijo dónde es o no está claro, es "lead"/)
     expect(p).toMatch(/"otro_tema"[^\n]*de provincia aunque quiera comprar/)
     expect(p).toMatch(/Un número extranjero[^\n]*salvo que sea en provincia/)
+  })
+})
+
+describe('resumen del pedido (Facebook / Instagram)', () => {
+  const db = fakeDb([
+    { sender_type: 'customer', content_text: 'Hola, quiero una mesa de trabajo de 2 m, ¿precio? mi cel 974710551' },
+    { sender_type: 'bot', content_text: 'Claro, ¿para qué negocio?' },
+    { sender_type: 'customer', content_text: 'Restaurante en SJL' },
+  ])
+
+  it('limpiarResumen quita precios y teléfonos y recorta', () => {
+    expect(limpiarResumen('Mesa de 2 m, cotizada en S/ 1,500 y $300; cel 974 710 551')).not.toMatch(/1,500|300|974/)
+    expect(limpiarResumen('Pide lavadero, 800 soles')).not.toContain('800')
+    expect(limpiarResumen('x'.repeat(400)).length).toBeLessThanOrEqual(RESUMEN_MAX)
+    expect(limpiarResumen(null)).toBe('')
+  })
+
+  it('resumenDeRespaldo usa solo los mensajes del cliente, sin su número', () => {
+    const r = resumenDeRespaldo([
+      { de: 'Cliente', texto: 'Quiero una campana' },
+      { de: 'Bot', texto: '¿Medidas?' },
+      { de: 'Cliente', texto: 'mi número es 974710551' },
+    ])
+    expect(r).toContain('Quiero una campana')
+    expect(r).not.toContain('Medidas')
+    expect(r).not.toContain('974710551')
+  })
+
+  it('usa OpenAI y limpia la respuesta', async () => {
+    loadAiConfigMock.mockResolvedValue(CONFIG as never)
+    generateMock.mockResolvedValue({ data: { resumen: 'Mesa de trabajo de 2 m para restaurante en SJL, S/ 900' }, usage: null } as never)
+    const r = await resumidorPedidoOpenAi(db)({ accountId: 'acc-1', conversationId: 'conv-1' })
+    expect(r).toContain('Mesa de trabajo de 2 m')
+    expect(r).not.toContain('900')
+    expect(generateMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin OpenAI (otro proveedor o falla): resumen de respaldo, nunca lanza', async () => {
+    loadAiConfigMock.mockResolvedValue({ ...CONFIG, provider: 'anthropic' } as never)
+    const r1 = await resumidorPedidoOpenAi(db)({ accountId: 'acc-1', conversationId: 'conv-1' })
+    expect(r1).toContain('Restaurante en SJL')
+    expect(generateMock).not.toHaveBeenCalled()
+
+    loadAiConfigMock.mockResolvedValue(CONFIG as never)
+    generateMock.mockRejectedValue(new Error('sin saldo'))
+    const r2 = await resumidorPedidoOpenAi(db)({ accountId: 'acc-1', conversationId: 'conv-1' })
+    expect(r2).toContain('mesa de trabajo')
+    expect(r2).not.toContain('974710551')
   })
 })
