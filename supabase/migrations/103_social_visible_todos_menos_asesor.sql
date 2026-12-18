@@ -1,5 +1,5 @@
 -- ============================================================
--- 102: chats de Facebook (Messenger), Instagram y TikTok visibles para
+-- 103: chats de Facebook (Messenger), Instagram y TikTok visibles para
 -- todos los roles MENOS el Asesor (agent).
 --
 -- Antes (080/084/087): solo owner/admin y Community Manager, salvo
