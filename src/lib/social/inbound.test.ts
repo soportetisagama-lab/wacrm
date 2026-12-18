@@ -25,6 +25,26 @@ vi.mock('@/lib/conversations/acknowledgement', () => ({ routeAcknowledgement: (a
 vi.mock('@/lib/automations/engine', () => ({ runAutomationsForTrigger: async () => undefined }))
 vi.mock('@/lib/webhooks/deliver', () => ({ dispatchWebhookEvent: async () => undefined }))
 vi.mock('@/lib/notifications/push-send', () => ({ sendPushToUser: async () => undefined }))
+// Derivación automática (lib/derivacion-auto) y perfil "@": solo se
+// comprueba qué programa el inbound.
+const programarDerivacionAuto = vi.fn()
+const programarDerivacionExtranjero = vi.fn()
+const programarReclasificacionAtc = vi.fn()
+const asignarPerfilSinNumero = vi.fn()
+const derivacionConfigurada = vi.fn(() => true)
+vi.mock('@/lib/derivacion-auto', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/derivacion-auto')>()),
+  derivacionConfigurada: () => derivacionConfigurada(),
+  numeroSeDerivara: (phone: string | null) => !!phone,
+  programarDerivacionAuto: (...a: unknown[]) => programarDerivacionAuto(...a),
+  programarDerivacionExtranjero: (...a: unknown[]) => programarDerivacionExtranjero(...a),
+  programarReclasificacionAtc: (...a: unknown[]) => programarReclasificacionAtc(...a),
+}))
+vi.mock('@/lib/conversations/perfil-sin-numero', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/conversations/perfil-sin-numero')>()),
+  asesorReal: async (_db: unknown, id: string | null | undefined) => (id === 'arroba' ? null : (id ?? null)),
+  asignarPerfilSinNumero: (...a: unknown[]) => asignarPerfilSinNumero(...a),
+}))
 vi.mock('./graph', () => ({
   fetchSocialProfile: async () => ({ name: 'Ana Pérez', username: 'ana.p', avatarUrl: null }),
 }))
@@ -80,6 +100,11 @@ beforeEach(() => {
   engineSendText.mockResolvedValue({ whatsapp_message_id: 'm-out' })
   completeHandoffAwaitingPhone.mockResolvedValue(true)
   restartWelcomeAfterPhoneKnown.mockResolvedValue(true)
+  programarDerivacionAuto.mockClear()
+  programarDerivacionExtranjero.mockClear()
+  programarReclasificacionAtc.mockClear()
+  asignarPerfilSinNumero.mockReset().mockResolvedValue(true)
+  derivacionConfigurada.mockReturnValue(true)
 })
 
 /** An Instagram contact as it reads once migration 086 ran. */
@@ -347,5 +372,59 @@ describe('claimInboundEvent — claim failure', () => {
       from: () => ({ insert: async () => ({ error: { code: '08006', message: 'connection lost' } }) }),
     } as unknown as Parameters<typeof claimInboundEvent>[0]
     expect(await claimInboundEvent(db, 'instagram', 'mid-x', ACCOUNT)).toBe(false)
+  })
+})
+
+describe('processSocialEvent — derivación automática (Facebook / Instagram)', () => {
+  it('sin celular ni asesor: el chat va al perfil "@" y no se deriva', async () => {
+    const { db, tables } = fakeDb({ social_channel_configs: [config()], contacts: [socialContact()] })
+    await processSocialEvent(db, event())
+    expect(asignarPerfilSinNumero).toHaveBeenCalledWith(db, {
+      accountId: ACCOUNT,
+      conversationId: tables.conversations[0].id,
+    })
+    expect(programarDerivacionAuto).not.toHaveBeenCalled()
+  })
+
+  it('sin derivación configurada no usa el perfil "@"', async () => {
+    derivacionConfigurada.mockReturnValue(false)
+    const { db } = fakeDb({ social_channel_configs: [config()], contacts: [socialContact()] })
+    await processSocialEvent(db, event())
+    expect(asignarPerfilSinNumero).not.toHaveBeenCalled()
+  })
+
+  it('el celular escrito se deriva ya (soloSinAsesor), también en Messenger', async () => {
+    const { db, tables } = fakeDb({
+      social_channel_configs: [config({ channel: 'messenger', external_id: 'PAGE-1' })],
+      contacts: [socialContact({ channel: 'messenger', channel_user_id: 'PSID-9' })],
+    })
+    await processSocialEvent(
+      db,
+      event({ channel: 'messenger', externalId: 'PAGE-1', senderId: 'PSID-9', text: 'mi cel es 974 710 551' }),
+    )
+    expect(tables.contacts[0].contact_phone).toBe('51974710551')
+    expect(asignarPerfilSinNumero).not.toHaveBeenCalled()
+    expect(programarDerivacionAuto).toHaveBeenCalledWith(db, tables.conversations[0].id, { soloSinAsesor: true })
+    expect(programarReclasificacionAtc).toHaveBeenCalled()
+  })
+
+  it('con el celular ya guardado, cada mensaje intenta derivar (una sola vez por chat, lo controla derivarAuto)', async () => {
+    const { db, tables } = fakeDb({
+      social_channel_configs: [config()],
+      contacts: [socialContact({ contact_phone: '51974710551' })],
+    })
+    await processSocialEvent(db, event({ text: 'Quiero una mesa de 2 m' }))
+    expect(programarDerivacionAuto).toHaveBeenCalledWith(db, tables.conversations[0].id, { soloSinAsesor: true })
+    expect(programarDerivacionExtranjero).not.toHaveBeenCalled()
+  })
+
+  it('número extranjero: espera a confirmar Perú (programarDerivacionExtranjero)', async () => {
+    const { db } = fakeDb({
+      social_channel_configs: [config()],
+      contacts: [socialContact({ contact_phone: '12025550100' })],
+    })
+    await processSocialEvent(db, event({ text: 'Estoy en Lima' }))
+    expect(programarDerivacionAuto).not.toHaveBeenCalled()
+    expect(programarDerivacionExtranjero).toHaveBeenCalled()
   })
 })

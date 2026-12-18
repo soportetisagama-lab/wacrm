@@ -31,6 +31,9 @@ import {
   NOTA_RECLASIFICADA_SIN_ALERTA,
   MOTIVO_ALERTA_TEXTO,
   RECLASIFICAR_VENTANA_MS,
+  canalSocialPhp,
+  canalDerivable,
+  telefonoDerivacion,
   type DerivacionStore,
 } from './derivacion-auto'
 import type { Clasificacion, ClasificadorDerivacion, ResultadoPeru } from './derivacion-clasificar'
@@ -128,12 +131,24 @@ describe('número de prueba', () => {
     expect(fetchFn).not.toHaveBeenCalled()
   })
 
-  it('no deriva canales que no son WhatsApp', async () => {
+  it('no deriva TikTok ni canales desconocidos', async () => {
+    for (const channel of ['tiktok', 'fax']) {
+      const store = makeStore({
+        loadConversation: vi.fn(async () => ({ account_id: 'acc-1', channel, contact_id: 'ct-1' })),
+      })
+      const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+      expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO })).toBe('no_whatsapp')
+      expect(fetchFn).not.toHaveBeenCalled()
+    }
+  })
+
+  it('Instagram sin celular escrito no se deriva (sin_celular), aunque haya `phone`', async () => {
     const store = makeStore({
       loadConversation: vi.fn(async () => ({ account_id: 'acc-1', channel: 'instagram', contact_id: 'ct-1' })),
     })
     const fetchFn = okFetch({ ok: true, asesor_id: 42 })
-    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO })).toBe('no_whatsapp')
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO })).toBe('sin_celular')
+    expect(store.claim).not.toHaveBeenCalled()
     expect(fetchFn).not.toHaveBeenCalled()
   })
 })
@@ -1557,5 +1572,149 @@ describe('reclasificación tras ATC por spam u otro tema', () => {
     vi.mocked(otro.humanoRespondio!).mockResolvedValue(true)
     expect(await reclasificarAtcSiContenidoReal('conv-1', { ...base, store: otro, now: DENTRO })).toBe('no_aplica')
     expect(otro.marcarReclasificacion).not.toHaveBeenCalled()
+  })
+})
+
+describe('Facebook (Messenger) e Instagram', () => {
+  function socialConv(channel: 'messenger' | 'instagram', extra: Record<string, unknown> = {}) {
+    return {
+      account_id: 'acc-1',
+      channel,
+      contact_id: 'ct-1',
+      assigned_agent_id: null as string | null,
+      status: 'pending',
+      ...extra,
+    }
+  }
+  function socialStore(
+    channel: 'messenger' | 'instagram',
+    contactPhone: string | null,
+    over: Partial<DerivacionStore> = {},
+    conv: Record<string, unknown> = {},
+  ) {
+    return makeStore({
+      loadConversation: vi.fn(async () => socialConv(channel, conv)),
+      // El contacto social no tiene `phone`: el celular escrito va en contact_phone.
+      loadContact: vi.fn(async () => ({ phone: null, name: 'Rosa', contact_phone: contactPhone })),
+      ...over,
+    })
+  }
+  function bodyDe(fetchFn: ReturnType<typeof okFetch>, i = 0) {
+    const [, init] = fetchFn.mock.calls[i] as unknown as [string, RequestInit]
+    return JSON.parse(init.body as string) as Record<string, unknown>
+  }
+  const resumir = vi.fn(async () => 'Cotización de mesa de trabajo de 2 m para restaurante')
+
+  it('helpers: canal, teléfono y canal_social', () => {
+    expect(canalDerivable('whatsapp')).toBe(true)
+    expect(canalDerivable(null)).toBe(true)
+    expect(canalDerivable('messenger')).toBe(true)
+    expect(canalDerivable('instagram')).toBe(true)
+    expect(canalDerivable('tiktok')).toBe(false)
+    expect(canalSocialPhp('messenger')).toBe('facebook')
+    expect(canalSocialPhp('instagram')).toBe('instagram')
+    expect(canalSocialPhp('whatsapp')).toBeNull()
+    const c = { phone: '51911111111', name: null, contact_phone: '51922222222' }
+    expect(telefonoDerivacion('whatsapp', c)).toBe('51911111111')
+    expect(telefonoDerivacion('messenger', c)).toBe('51922222222')
+    expect(telefonoDerivacion('instagram', { phone: null, name: null })).toBeNull()
+  })
+
+  it('Messenger con celular: deriva con el celular escrito, canal_social facebook, resumen y sin código', async () => {
+    const store = socialStore('messenger', '+51 926 843 129')
+    const fetchFn = okFetch({ ok: true, asesor_id: '42', asesor_nombre: 'Luis Pérez' })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, resumir })).toBe('asignada')
+    expect(bodyDe(fetchFn)).toEqual({
+      linea: 'LINEA_TEST',
+      celular: '926843129',
+      nombre: 'Rosa',
+      codigo_anuncio: '',
+      conversation_id: 'conv-1',
+      destino: 'ASESOR',
+      motivo_atc: '',
+      historico: false,
+      origen_google: '',
+      espera_desde: '2026-11-02T15:00:00.000Z',
+      canal_social: 'facebook',
+      resumen: 'Cotización de mesa de trabajo de 2 m para restaurante',
+    })
+    // Sin código de anuncio: no se lee el referral.
+    expect(store.loadAdId).not.toHaveBeenCalled()
+    // Se asigna al asesor en XLR9 aunque no vea el chat.
+    expect(store.assign).toHaveBeenCalledWith('conv-1', 'user-42')
+  })
+
+  it('Instagram → canal_social instagram; sin resumidor, resumen vacío', async () => {
+    const store = socialStore('instagram', '926843129')
+    const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO })).toBe('asignada')
+    expect(bodyDe(fetchFn)).toMatchObject({ canal_social: 'instagram', resumen: '', celular: '926843129' })
+  })
+
+  it('el resumidor que falla no frena la derivación', async () => {
+    const store = socialStore('instagram', '926843129')
+    const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+    const falla = vi.fn(async () => {
+      throw new Error('sin saldo')
+    })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, resumir: falla })).toBe('asignada')
+    expect(bodyDe(fetchFn)).toMatchObject({ canal_social: 'instagram', resumen: '' })
+  })
+
+  it('el perfil "@" cuenta como sin asesor: al llegar el celular se deriva (soloSinAsesor)', async () => {
+    const store = socialStore(
+      'messenger',
+      '926843129',
+      { esPerfilSinNumero: vi.fn(async (id: string) => id === 'user-arroba') },
+      { assigned_agent_id: 'user-arroba' },
+    )
+    const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, resumir }, { soloSinAsesor: true })).toBe(
+      'asignada',
+    )
+    expect(store.assign).toHaveBeenCalledWith('conv-1', 'user-42')
+  })
+
+  it('ATC por Facebook: destino ATC con canal_social y resumen', async () => {
+    const store = socialStore('messenger', '926843129')
+    const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+    const clasificar = vi.fn<ClasificadorDerivacion>(async () => ({ tipo: 'atc', motivo: 'trabajo' }))
+    await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, clasificar, resumir })
+    expect(bodyDe(fetchFn)).toMatchObject({ destino: 'ATC', canal_social: 'facebook', codigo_anuncio: '' })
+  })
+
+  it('cliente que vuelve con asesor activo: alerta para ATC igual que WhatsApp', async () => {
+    const store = socialStore('instagram', '926843129')
+    const fetchFn = okFetch({ ok: false, motivo: 'alerta_atc', asesor_id: 42, asesor_nombre: 'Luis' })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, resumir })).toBe('alerta_atc')
+    expect(store.assign).not.toHaveBeenCalled()
+  })
+
+  it('fuera de horario: a la cola, como WhatsApp', async () => {
+    const store = socialStore('messenger', '926843129')
+    const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: lima('2026-11-02T20:00'), resumir })).toBe(
+      'en_cola',
+    )
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it('extranjero por Instagram que confirma Perú: se deriva con su celular', async () => {
+    const store = socialStore('instagram', '+1 202 555 0100')
+    const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+    const verificarPeru = vi.fn(async (): Promise<ResultadoPeru> => 'peru')
+    const r = await derivarExtranjeroSiParaPeru('conv-1', { store, env: ENV, fetchFn, now: DENTRO, numerosPrueba: ['12025550100'], verificarPeru, resumir })
+    expect(r).toBe('asignada')
+    expect(bodyDe(fetchFn)).toMatchObject({ celular: '12025550100', canal_social: 'instagram', destino: 'ASESOR' })
+  })
+
+  it('WhatsApp no manda canal_social ni resumen aunque haya resumidor', async () => {
+    const store = makeStore()
+    const fetchFn = okFetch({ ok: true, asesor_id: 42 })
+    await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, resumir })
+    const body = bodyDe(fetchFn)
+    expect(body).not.toHaveProperty('canal_social')
+    expect(body).not.toHaveProperty('resumen')
+    expect(body.codigo_anuncio).toBe('120210000000001')
   })
 })
