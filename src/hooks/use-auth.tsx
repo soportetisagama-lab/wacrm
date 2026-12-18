@@ -13,6 +13,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import type { User } from '@supabase/supabase-js';
 import { DEFAULT_CURRENCY } from '@/lib/currency';
+import { clearAccountSwitchFlag, isAccountSwitchActive } from '@/hooks/use-account-switch';
 import {
   canAssignConversations as canAssignConversationsFor,
   canEditSettings as canEditSettingsFor,
@@ -310,7 +311,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const supabase = createClient();
-    await supabase.auth.signOut();
+    if (isAccountSwitchActive()) {
+      // Admin signed in as another member: end only this browser's
+      // session (a global sign-out would kick the member off their own
+      // devices) and drop the stored admin session.
+      await fetch('/api/account/switch/clear', { method: 'POST' }).catch(() => undefined);
+      clearAccountSwitchFlag();
+      await supabase.auth.signOut({ scope: 'local' });
+    } else {
+      await supabase.auth.signOut();
+    }
     setUser(null);
     setProfile(null);
     setAccount(null);

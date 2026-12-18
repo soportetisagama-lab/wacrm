@@ -38,6 +38,7 @@
     "flows": "Flujos",
     "aiAgents": "Agentes IA",
     "probarBot": "Probar bot",
+    "switchAccount": "Cambiar cuenta",
     "settings": "Configuración",
     "beta": "Beta",
     "unreadConversations": "{count} {count, plural, =1 {conversación sin leer} other {conversaciones sin leer}}",
@@ -59,6 +60,25 @@
     "menuSignOut": "Cerrar sesión",
     "primaryNav": "Navegación principal",
     "verifiedBadge": "Cuenta verificada"
+  },
+  "SwitchAccount": {
+    "pageTitle": "Cambiar cuenta",
+    "pageDesc": "Entra como otro miembro de tu cuenta. Para regresar, toca «Volver a administrador».",
+    "search": "Buscar por nombre, correo o rol",
+    "groupAdmins": "Administradores",
+    "current": "Sesión actual",
+    "you": "Tú",
+    "switching": "Cambiando…",
+    "empty": "No hay usuarios que coincidan.",
+    "loadError": "No se pudo cargar la lista de usuarios.",
+    "switchError": "No se pudo cambiar de cuenta. Inténtalo de nuevo.",
+    "deniedTitle": "Acceso denegado",
+    "deniedText": "Solo los administradores pueden cambiar de cuenta.",
+    "backHome": "Volver al inicio",
+    "bannerAs": "Estás como: {name}",
+    "returnAdmin": "Volver a administrador",
+    "returning": "Volviendo…",
+    "returnError": "No se pudo volver. Inténtalo de nuevo."
   },
   "Header": {
     "dashboard": "Panel",
@@ -83,7 +103,8 @@
     "fullscreenExit": "Salir de pantalla completa",
     "collapseSidebar": "Colapsar menú",
     "expandSidebar": "Expandir menú",
-    "linePhone": "Número de celular"
+    "linePhone": "Número de celular",
+    "switchAccount": "Cambiar cuenta"
   },
   "ModeToggle": {
     "switchMode": "Cambiar a modo {mode}"

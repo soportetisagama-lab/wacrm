@@ -38,6 +38,7 @@
     "flows": "Flows",
     "aiAgents": "AI Agents",
     "probarBot": "Test bot",
+    "switchAccount": "Switch account",
     "settings": "Settings",
     "beta": "Beta",
     "unreadConversations": "{count} unread {count, plural, =1 {conversation} other {conversations}}",
@@ -59,6 +60,25 @@
     "menuSignOut": "Sign out",
     "primaryNav": "Primary",
     "verifiedBadge": "Verified account"
+  },
+  "SwitchAccount": {
+    "pageTitle": "Switch account",
+    "pageDesc": "Sign in as another member of your account. To go back, tap “Back to administrator”.",
+    "search": "Search by name, email or role",
+    "groupAdmins": "Administrators",
+    "current": "Current session",
+    "you": "You",
+    "switching": "Switching…",
+    "empty": "No matching users.",
+    "loadError": "Could not load the user list.",
+    "switchError": "Could not switch account. Try again.",
+    "deniedTitle": "Access denied",
+    "deniedText": "Only administrators can switch accounts.",
+    "backHome": "Back to home",
+    "bannerAs": "You are: {name}",
+    "returnAdmin": "Back to administrator",
+    "returning": "Going back…",
+    "returnError": "Could not go back. Try again."
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -83,7 +103,8 @@
     "fullscreenExit": "Exit fullscreen",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
-    "linePhone": "Phone number"
+    "linePhone": "Phone number",
+    "switchAccount": "Switch account"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
