@@ -24,6 +24,9 @@ import { ROLE_CHIP } from "@/components/layout/sidebar";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { App } from "@capacitor/app";
 import { isRouteAllowed, restrictedRoutesFor } from "@/lib/auth/roles";
+import { AccountSwitchBanner } from "@/components/layout/account-switch-banner";
+import { isAccountSwitchActive } from "@/hooks/use-account-switch";
+import { SWITCH_PAGE } from "@/lib/auth/account-switch";
 
 // Auth-gated dashboard shell. Extracted from the layout so the layout
 // itself can stay a server component and export metadata (noindex) —
@@ -44,6 +47,8 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const allowed = restrictedRoutesFor(accountRole);
     if (!allowed) return;
+    // An admin signed in as this member can always reopen Cambiar cuenta.
+    if (pathname === SWITCH_PAGE && isAccountSwitchActive()) return;
     if (!isRouteAllowed(allowed, pathname)) {
       router.replace("/dashboard");
     }
@@ -125,6 +130,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         <TotalUnreadProvider>
           {/* WhatsApp voice calls ring here too (inbox open or not). */}
           <IncomingCallManager />
+          <AccountSwitchBanner />
           <Suspense fallback={null}>
             <EmbeddedShell
               advisorName={profile?.full_name || profile?.email || null}
@@ -158,6 +164,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           <PendingRepliesReminder />
           <AvisosLlamadas />
           <IncomingCallManager />
+          <AccountSwitchBanner />
           <Sidebar
             open={sidebarOpen}
             onClose={closeSidebar}
