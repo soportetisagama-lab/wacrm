@@ -12,11 +12,13 @@ import {
   CLASIFICACION_LEAD_PERU,
   MOTIVO_ATC_TEXTO,
   clasificadorOpenAi,
+  resumidorPedidoOpenAi,
   verificadorPeruOpenAi,
   type Clasificacion,
   type ClasificadorDerivacion,
   type MotivoAtc,
   type ResultadoPeru,
+  type ResumidorPedido,
   type VerificadorPeru,
 } from '@/lib/derivacion-clasificar'
 import { esFeriado, feriadosPausanDerivacion } from '@/lib/feriados-peru'
@@ -31,6 +33,17 @@ import { esConversacionPrueba, registrarNotaPrueba } from '@/lib/modo-prueba/ser
 
 // ============================================================
 // Derivación automática de leads de WhatsApp al sistema PHP XLR8.
+//
+// Facebook (Messenger) e Instagram se derivan con las mismas reglas
+// (horario, cola, cupo, 30 días, ATC, extranjero), con el celular que el
+// cliente escribió en el chat (`contacts.contact_phone`, migración 086),
+// nunca con el id de Meta. Sin celular no se deriva: el chat queda con el
+// perfil "@" y el bot lo pide. El PHP recibe `canal_social` ('facebook' |
+// 'instagram') y `resumen` (lo que quiere el cliente, lib/derivacion-clasificar
+// resumidorPedidoOpenAi) y guarda el lead como FACEBOOK|INSTAGRAM / Directo /
+// MESSENGER|INSTAGRAM con código "SIN COD". El asesor lo atiende por
+// WhatsApp: en XLR9 los asesores no ven estos chats (lib/channels/types).
+// WhatsApp no cambia: su JSON no lleva esos campos.
 //
 // Se dispara en el traspaso a un asesor ("un asesor se contactará
 // contigo"): los dos caminos que existen terminan aquí —
@@ -338,6 +351,45 @@ export function debeDerivarCelular(
   return numerosPrueba.includes(digits) || (nueve !== null && numerosPrueba.includes(nueve))
 }
 
+/** Canales que se derivan al XLR8: WhatsApp, Messenger (Facebook) e Instagram. */
+export const CANALES_DERIVABLES: readonly string[] = ['whatsapp', 'messenger', 'instagram']
+
+/** Canal de Meta tal como lo recibe el PHP (`canal_social`). */
+export type CanalSocialPhp = 'facebook' | 'instagram'
+
+/** True si el canal se deriva (sin canal = WhatsApp). */
+export function canalDerivable(channel: string | null | undefined): boolean {
+  return CANALES_DERIVABLES.includes(channel ?? 'whatsapp')
+}
+
+/** `canal_social` para el PHP: 'facebook' (Messenger) o 'instagram'; null en WhatsApp u otro canal. */
+export function canalSocialPhp(channel: string | null | undefined): CanalSocialPhp | null {
+  if (channel === 'messenger') return 'facebook'
+  if (channel === 'instagram') return 'instagram'
+  return null
+}
+
+/** Contacto que lee la derivación. `contact_phone`: celular escrito en Facebook/Instagram (migración 086). */
+export interface ContactoDerivacion {
+  phone: string | null
+  name: string | null
+  contact_phone?: string | null
+}
+
+/**
+ * Teléfono con el que se deriva: en WhatsApp el del contacto; en Facebook
+ * e Instagram el celular que el cliente escribió (`contact_phone`), nunca
+ * el id de Meta. null si no hay.
+ */
+export function telefonoDerivacion(
+  channel: string | null | undefined,
+  contact: ContactoDerivacion | null | undefined,
+): string | null {
+  if (!contact) return null
+  const tel = canalSocialPhp(channel) ? contact.contact_phone : contact.phone
+  return tel?.trim() || null
+}
+
 export interface DerivacionEnv {
   url?: string
   secret?: string
@@ -408,7 +460,7 @@ export interface ColaItem {
 /** Acceso a datos que usa la derivación (inyectable en los tests). */
 export interface DerivacionStore {
   loadConversation(id: string): Promise<ConversacionDerivacion | null>
-  loadContact(id: string): Promise<{ phone: string | null; name: string | null } | null>
+  loadContact(id: string): Promise<ContactoDerivacion | null>
   /** Marca la conversación como derivada; false si ya lo estaba (o falla). */
   claim(conversationId: string): Promise<boolean>
   /** ID del anuncio de Meta (click-to-WhatsApp) de la conversación, o ''. */
@@ -590,6 +642,11 @@ export interface DerivacionDeps {
    * alerta para la ATC.
    */
   verificarPeru?: VerificadorPeru
+  /**
+   * Facebook/Instagram: resumen de lo que quiere el cliente para la
+   * descripción del lead (solo OpenAI, sin precios). Sin él, va vacío.
+   */
+  resumir?: ResumidorPedido
   /** Solo para los tests: reemplaza NUMEROS_PRUEBA. */
   numerosPrueba?: readonly string[]
   /**
@@ -656,6 +713,17 @@ async function verificarPeruSeguro(
   }
 }
 
+/** Resumen del pedido (Facebook/Instagram); '' sin resumidor o si falla. */
+async function resumirSeguro(deps: DerivacionDeps, accountId: string, conversationId: string): Promise<string> {
+  if (!deps.resumir) return ''
+  try {
+    return (await deps.resumir({ accountId, conversationId })).trim()
+  } catch (err) {
+    console.error(LOG, 'resumen del pedido falló:', err instanceof Error ? err.message : err, { conversationId })
+    return ''
+  }
+}
+
 /** Extranjero que no confirmó Perú (OpenAI respondió): lead ATC normal. */
 const CLASIFICACION_ATC_EXTRANJERO: Clasificacion = { tipo: 'atc', motivo: 'extranjero' }
 
@@ -703,6 +771,10 @@ export interface PeticionPhp {
   historico: boolean
   origen_google: '' | 'Seo' | 'Anuncio'
   espera_desde: string
+  /** Solo Facebook/Instagram: el PHP guarda el lead como FACEBOOK|INSTAGRAM / Directo, código "SIN COD". */
+  canal_social?: CanalSocialPhp
+  /** Solo Facebook/Instagram: lo que quiere el cliente (descripción del lead). */
+  resumen?: string
 }
 
 /**
@@ -768,7 +840,9 @@ export async function derivarAuto(
       return 'modo_prueba'
     }
     agente = conv.assigned_agent_id ?? null
-    if ((conv.channel ?? 'whatsapp') !== 'whatsapp') return 'no_whatsapp'
+    // WhatsApp, Messenger e Instagram (TikTok y otros no se derivan).
+    if (!canalDerivable(conv.channel)) return 'no_whatsapp'
+    const canalSocial = canalSocialPhp(conv.channel)
     if (
       opciones.soloSinAsesor &&
       conv.assigned_agent_id &&
@@ -778,9 +852,10 @@ export async function derivarAuto(
     }
 
     const contact = await store.loadContact(conv.contact_id)
-    const celular = celularDerivacion(contact?.phone)
+    const telefono = telefonoDerivacion(conv.channel, contact)
+    const celular = celularDerivacion(telefono)
     if (!celular) return 'sin_celular'
-    if (!debeDerivarCelular(contact?.phone, deps.numerosPrueba)) return 'no_es_prueba'
+    if (!debeDerivarCelular(telefono, deps.numerosPrueba)) return 'no_es_prueba'
 
     // Fuera de horario: a la cola, sin llamar al PHP. El cron la deriva
     // al abrir el horario.
@@ -803,9 +878,11 @@ export async function derivarAuto(
     if (!(await store.claim(conversationId))) return 'ya_derivada'
     reclamada = true
 
-    const codigoAnuncio = await store.loadAdId(conversationId).catch(() => '')
-    const primerMensaje = (await store.loadPrimerMensaje?.(conversationId).catch(() => '')) ?? ''
-    const extranjero = esNumeroExtranjero(contact?.phone)
+    // Facebook/Instagram: sin código de anuncio ni origen Google (el PHP
+    // pone "SIN COD").
+    const codigoAnuncio = canalSocial ? '' : await store.loadAdId(conversationId).catch(() => '')
+    const primerMensaje = canalSocial ? '' : ((await store.loadPrimerMensaje?.(conversationId).catch(() => '')) ?? '')
+    const extranjero = esNumeroExtranjero(telefono)
     // Reintento tras cupo lleno: reutiliza la clasificación guardada.
     let clasificacion: Clasificacion | null = clasificacionGuardada(conv.derivacion_clasificacion)
     // Alerta para la ATC en vez de derivar (el PHP no crea lead).
@@ -855,6 +932,8 @@ export async function derivarAuto(
       : clasificacion?.tipo === 'atc'
         ? MOTIVO_ATC_TEXTO[clasificacion.motivo]
         : ''
+    // Facebook/Instagram: lo que quiere el cliente, para la descripción del lead.
+    const resumen = canalSocial && !alerta ? await resumirSeguro(deps, conv.account_id, conversationId) : ''
     let body: RespuestaPhp
     try {
       const res = await llamarPhpDerivar(env.url, env.secret, fetchFn, {
@@ -874,6 +953,7 @@ export async function derivarAuto(
         // Turno compartido con las hojas de leads (derivar_auto.php): desde
         // cuándo espera este chat (su hora de entrada a la cola, o ahora).
         espera_desde: (opciones.desdeCola?.at ?? now).toISOString(),
+        ...(canalSocial ? { canal_social: canalSocial, resumen } : {}),
       })
       body = res.body
       if (!res.ok && body.ok !== false) {
@@ -1025,9 +1105,12 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
       return (data as ConversacionDerivacion | null) ?? null
     },
     async loadContact(id) {
+      const full = await db.from('contacts').select('phone, name, contact_phone').eq('id', id).maybeSingle()
+      if (!full.error) return (full.data as ContactoDerivacion | null) ?? null
+      // Sin la migración 086 no existe contact_phone (línea sin Facebook/Instagram).
       const { data, error } = await db.from('contacts').select('phone, name').eq('id', id).maybeSingle()
       if (error) throw new Error(`contacto: ${error.message}`)
-      return (data as { phone: string | null; name: string | null } | null) ?? null
+      return (data as ContactoDerivacion | null) ?? null
     },
     async claim(conversationId) {
       const { data, error } = await db
@@ -1469,6 +1552,7 @@ export async function runColaDerivacionSiToca(
       now,
       clasificar: clasificadorOpenAi(db),
       verificarPeru: verificadorPeruOpenAi(db),
+      resumir: resumidorPedidoOpenAi(db),
       antesDeDerivar,
     })
   } catch (err) {
@@ -1513,14 +1597,15 @@ export async function derivarExtranjeroSiParaPeru(
   const { store } = deps
   try {
     const conv = await store.loadConversation(conversationId)
-    if (!conv || (conv.channel ?? 'whatsapp') !== 'whatsapp') return 'no_aplica'
+    if (!conv || !canalDerivable(conv.channel)) return 'no_aplica'
     if (await store.esPrueba?.(conversationId)) {
       await store.notaPrueba?.(conversationId, NOTA_DERIVACION_EXTRANJERO)
       return 'no_aplica'
     }
     const contact = await store.loadContact(conv.contact_id)
-    if (!esNumeroExtranjero(contact?.phone) || !celularDerivacion(contact?.phone)) return 'no_aplica'
-    if (!debeDerivarCelular(contact?.phone, deps.numerosPrueba)) return 'no_aplica'
+    const telefono = telefonoDerivacion(conv.channel, contact)
+    if (!esNumeroExtranjero(telefono) || !celularDerivacion(telefono)) return 'no_aplica'
+    if (!debeDerivarCelular(telefono, deps.numerosPrueba)) return 'no_aplica'
     // Ya decidido como lead (va o irá a un asesor): nada que revisar.
     if (clasificacionGuardada(conv.derivacion_clasificacion)?.tipo === 'lead') return 'no_aplica'
     const atcUser = atcExtranjeroDe(conv.derivacion_clasificacion)
@@ -1615,6 +1700,7 @@ export function programarDerivacionExtranjeroFueraDePeru(db: SupabaseClient, con
     derivarExtranjeroFueraDePeru(conversationId, {
       store: supabaseDerivacionStore(db),
       clasificar: clasificadorOpenAi(db),
+      resumir: resumidorPedidoOpenAi(db),
     }).then(
       () => undefined,
       (err: unknown) => console.error(LOG, err),
@@ -1638,6 +1724,7 @@ export function programarDerivacionExtranjero(db: SupabaseClient, conversationId
       store: supabaseDerivacionStore(db),
       clasificar: clasificadorOpenAi(db),
       verificarPeru: verificadorPeruOpenAi(db),
+      resumir: resumidorPedidoOpenAi(db),
     }).then(
       () => undefined,
       (err: unknown) => console.error(LOG, err),
@@ -1668,7 +1755,12 @@ export function programarDerivacionAuto(
   const task = () =>
     derivarAuto(
       conversationId,
-      { store: supabaseDerivacionStore(db), clasificar: clasificadorOpenAi(db), verificarPeru: verificadorPeruOpenAi(db) },
+      {
+        store: supabaseDerivacionStore(db),
+        clasificar: clasificadorOpenAi(db),
+        verificarPeru: verificadorPeruOpenAi(db),
+        resumir: resumidorPedidoOpenAi(db),
+      },
       opciones,
     ).then(
       () => undefined,
@@ -1744,7 +1836,7 @@ export async function reclasificarAtcSiContenidoReal(
   const fetchFn = deps.fetchFn ?? fetch
   try {
     const conv = await store.loadConversation(conversationId)
-    if (!conv || (conv.channel ?? 'whatsapp') !== 'whatsapp' || conv.status === 'closed') return 'no_aplica'
+    if (!conv || !canalDerivable(conv.channel) || conv.status === 'closed') return 'no_aplica'
     if (await store.esPrueba?.(conversationId)) {
       await store.notaPrueba?.(conversationId, NOTA_RECLASIFICACION)
       return 'no_aplica'
@@ -1756,8 +1848,9 @@ export async function reclasificarAtcSiContenidoReal(
     const atcUser = conv.assigned_agent_id
     if (!atcUser) return 'no_aplica'
     const contact = await store.loadContact(conv.contact_id)
-    const celular = celularDerivacion(contact?.phone)
-    if (!celular || !debeDerivarCelular(contact?.phone, deps.numerosPrueba)) return 'no_aplica'
+    const telefono = telefonoDerivacion(conv.channel, contact)
+    const celular = celularDerivacion(telefono)
+    if (!celular || !debeDerivarCelular(telefono, deps.numerosPrueba)) return 'no_aplica'
     // La ATC ya lo atendió a mano: queda con ella.
     if (await atcYaRespondio(store, conversationId, atcUser)) return 'no_aplica'
     if (!deps.clasificar || !store.marcarReclasificacion) return 'no_aplica'
@@ -1767,7 +1860,7 @@ export async function reclasificarAtcSiContenidoReal(
     const r = await clasificarSeguro(deps, {
       accountId: conv.account_id,
       conversationId,
-      numeroExtranjero: esNumeroExtranjero(contact?.phone),
+      numeroExtranjero: esNumeroExtranjero(telefono),
     })
     if (!r || r.clasificacion.tipo !== 'lead') {
       console.log(LOG, `reclasificación: sigue en ATC (${r ? r.clasificacion.motivo : 'la IA falló'})`, { conversationId })
@@ -1778,8 +1871,9 @@ export async function reclasificarAtcSiContenidoReal(
       console.log(LOG, 'reclasificación: lead, pero la ATC ya respondió; no se avisa', { conversationId })
       return 'no_aplica'
     }
-    const codigoAnuncio = await store.loadAdId(conversationId).catch(() => '')
-    const primerMensaje = (await store.loadPrimerMensaje?.(conversationId).catch(() => '')) ?? ''
+    const canalSocial = canalSocialPhp(conv.channel)
+    const codigoAnuncio = canalSocial ? '' : await store.loadAdId(conversationId).catch(() => '')
+    const primerMensaje = canalSocial ? '' : ((await store.loadPrimerMensaje?.(conversationId).catch(() => '')) ?? '')
     let body: RespuestaPhp
     try {
       const res = await llamarPhpDerivar(env.url, env.secret, fetchFn, {
@@ -1788,6 +1882,7 @@ export async function reclasificarAtcSiContenidoReal(
         nombre: contact?.name?.trim() ?? '',
         codigo_anuncio: codigoAnuncio,
         conversation_id: conversationId,
+        ...(canalSocial ? { canal_social: canalSocial } : {}),
         destino: 'ATC',
         motivo_atc: MOTIVO_ALERTA_TEXTO.reclasificado,
         alerta: 'reclasificado',

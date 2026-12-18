@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canRoleSeeRow,
   canViewChannel,
   channelOf,
+  isRoleAllowedSocialChats,
+  matchesChannelFilter,
   isMetaSocialChannel,
   isSocialChannel,
   isWithinMessagingWindow,
@@ -43,21 +46,28 @@ describe('isWithinMessagingWindow', () => {
   })
 })
 
-describe('canViewChannel (mirror of can_view_social_channel, migration 080)', () => {
+describe('canViewChannel (mirror of can_view_social_channel, migration 102)', () => {
   it('never restricts WhatsApp', () => {
     for (const role of ['owner', 'admin', 'gerencia', 'atc', 'agent', 'viewer']) {
       expect(canViewChannel({ channel: 'whatsapp', role, showToAgents: false })).toBe(true)
     }
   })
 
-  it('shows Instagram/Messenger/TikTok only to owner/admin by default', () => {
+  it('shows Instagram/Messenger/TikTok to every role except the Asesor', () => {
     for (const channel of ['instagram', 'messenger', 'tiktok'] as const) {
-      expect(canViewChannel({ channel, role: 'owner', showToAgents: false })).toBe(true)
-      expect(canViewChannel({ channel, role: 'admin', showToAgents: false })).toBe(true)
-      for (const role of ['gerencia', 'jefe_linea', 'atc', 'agent', 'viewer', 'analista']) {
-        expect(canViewChannel({ channel, role, showToAgents: false })).toBe(false)
+      for (const role of ['owner', 'admin', 'gerencia', 'jefe_linea', 'atc', 'viewer', 'analista']) {
+        expect(canViewChannel({ channel, role, showToAgents: false })).toBe(true)
       }
     }
+  })
+
+  it('never shows them to the Asesor, even with the toggle on', () => {
+    for (const channel of ['instagram', 'messenger', 'tiktok'] as const) {
+      for (const showToAgents of [false, true]) {
+        expect(canViewChannel({ channel, role: 'agent', showToAgents })).toBe(false)
+      }
+    }
+    expect(canViewChannel({ channel: 'instagram', role: '' })).toBe(false)
   })
 
   it('always shows Instagram/Messenger/TikTok to community_manager (migrations 084, 087)', () => {
@@ -67,10 +77,32 @@ describe('canViewChannel (mirror of can_view_social_channel, migration 080)', ()
       expect(canViewChannel({ channel: 'tiktok', role: 'community_manager', showToAgents })).toBe(true)
     }
   })
+})
 
-  it('opens them to the rest of the team when the toggle is on', () => {
-    expect(canViewChannel({ channel: 'instagram', role: 'agent', showToAgents: true })).toBe(true)
-    expect(canViewChannel({ channel: 'messenger', role: 'atc', showToAgents: true })).toBe(true)
+describe('canRoleSeeRow / isRoleAllowedSocialChats', () => {
+  it('hides Facebook/Instagram rows from the Asesor only', () => {
+    expect(canRoleSeeRow('agent', { channel: 'whatsapp' })).toBe(true)
+    expect(canRoleSeeRow('agent', {})).toBe(true)
+    expect(canRoleSeeRow('agent', { channel: 'messenger' })).toBe(false)
+    expect(canRoleSeeRow('agent', { channel: 'instagram' })).toBe(false)
+    expect(canRoleSeeRow('atc', { channel: 'messenger' })).toBe(true)
+    // Role not loaded yet: hides nothing (RLS already filtered the rows).
+    expect(canRoleSeeRow(null, { channel: 'instagram' })).toBe(true)
+    expect(isRoleAllowedSocialChats('agent')).toBe(false)
+    expect(isRoleAllowedSocialChats('atc')).toBe(true)
+    expect(isRoleAllowedSocialChats(null)).toBe(false)
+  })
+})
+
+describe('matchesChannelFilter', () => {
+  it('Meta = Messenger + Instagram; WhatsApp = WhatsApp only', () => {
+    expect(matchesChannelFilter({ channel: 'messenger' }, 'meta')).toBe(true)
+    expect(matchesChannelFilter({ channel: 'instagram' }, 'meta')).toBe(true)
+    expect(matchesChannelFilter({ channel: 'tiktok' }, 'meta')).toBe(false)
+    expect(matchesChannelFilter({ channel: 'whatsapp' }, 'meta')).toBe(false)
+    expect(matchesChannelFilter({}, 'whatsapp')).toBe(true)
+    expect(matchesChannelFilter({ channel: 'instagram' }, 'whatsapp')).toBe(false)
+    expect(matchesChannelFilter({ channel: 'tiktok' }, 'all')).toBe(true)
   })
 })
 
