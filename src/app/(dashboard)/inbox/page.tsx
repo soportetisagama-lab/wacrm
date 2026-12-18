@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { Suspense, useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
@@ -24,6 +24,7 @@ import { showBrowserNotification } from "@/lib/notifications/browser-push";
 import { useAuth } from "@/hooks/use-auth";
 import { reportInboxThreadOpen } from "@/hooks/use-mobile-thread-open";
 import { triggerXlr8Sync } from "@/lib/xlr8/client";
+import { canRoleSeeRow } from "@/lib/channels/types";
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
@@ -31,8 +32,12 @@ const CONTACT_PANEL_STORAGE_KEY = "wacrm:inbox:contact-panel-open";
 /** How many chats keep their last-seen messages for an instant reopen. */
 const MESSAGES_CACHE_SIZE = 20;
 
-/** One conversation with its contact joined, or null if missing, not visible or the read failed. */
-async function fetchConversationRow(convId: string): Promise<Conversation | null> {
+/**
+ * One conversation with its contact joined, or null if missing, not visible
+ * or the read failed. `role`: an Asesor (agent) never gets a Facebook /
+ * Instagram chat, even by URL (RLS also hides them, migration 102).
+ */
+async function fetchConversationRow(convId: string, role: string | null): Promise<Conversation | null> {
   const { data, error } = await createClient()
     .from("conversations")
     .select(CONVERSATION_SELECT)
@@ -49,7 +54,9 @@ async function fetchConversationRow(convId: string): Promise<Conversation | null
     });
     return null;
   }
-  return data ? normalizeConversation(data) : null;
+  if (!data) return null;
+  const row = normalizeConversation(data);
+  return canRoleSeeRow(role, row.channel ? row : row.contact) ? row : null;
 }
 
 // `useSearchParams` (the `?c=<id>` deep link below) requires a Suspense
@@ -73,7 +80,11 @@ function InboxPageInner() {
    * automatically instead of showing the empty center panel.
    */
   const deepLinkConvId = searchParams.get("c");
-  const { user } = useAuth();
+  const { user, accountRole } = useAuth();
+  const accountRoleRef = useRef<string | null>(accountRole);
+  useEffect(() => {
+    accountRoleRef.current = accountRole;
+  }, [accountRole]);
 
   // Only true inside the Android wrapper — see the root className below.
   const [embedded, setEmbedded] = useState(false);
@@ -209,7 +220,7 @@ function InboxPageInner() {
     if (hydratingConvIdsRef.current.has(convId)) return;
     hydratingConvIdsRef.current.add(convId);
     try {
-      const fetched = await fetchConversationRow(convId);
+      const fetched = await fetchConversationRow(convId, accountRoleRef.current);
       if (!fetched) return;
       setConversations((prev) => {
         const existing = prev.find((c) => c.id === fetched.id);
@@ -649,13 +660,14 @@ function InboxPageInner() {
     if (!deepLinkConvId || autoSelectedForDeepLinkRef.current === deepLinkConvId) return;
     autoSelectedForDeepLinkRef.current = deepLinkConvId;
     if (activeConversationIdRef.current === deepLinkConvId) return;
-    const match = conversationsByIdRef.current.get(deepLinkConvId);
+    const known = conversationsByIdRef.current.get(deepLinkConvId);
+    const match = known && canRoleSeeRow(accountRoleRef.current, known.channel ? known : known.contact) ? known : null;
     if (match) {
       openDeepLinkedConversation(match);
       return;
     }
     void (async () => {
-      const row = await fetchConversationRow(deepLinkConvId);
+      const row = await fetchConversationRow(deepLinkConvId, accountRoleRef.current);
       // The user clicked another chat or went back while this was loading.
       if (autoSelectedForDeepLinkRef.current !== deepLinkConvId) return;
       // Already opened meanwhile: its messages may be loaded, don't reset them.
@@ -780,6 +792,12 @@ function InboxPageInner() {
   // it back to the list. On lg+ both panes render side-by-side as
   // before, unchanged.
   const hasActiveConv = !!activeConversation;
+  // Asesores (agent) only see WhatsApp chats: never Facebook / Instagram,
+  // even assigned to them (RLS hides them too, migration 102).
+  const visibleConversations = useMemo(
+    () => conversations.filter((c) => canRoleSeeRow(accountRole, c.channel ? c : c.contact)),
+    [conversations, accountRole],
+  );
 
   // Tell the phone shell (brand header + tab bar) right away, before
   // paint, instead of letting it wait for the ?c= URL — see
@@ -854,7 +872,7 @@ function InboxPageInner() {
           <ConversationList
             activeConversationId={activeConversation?.id ?? null}
             onSelect={handleSelectConversation}
-            conversations={conversations}
+            conversations={visibleConversations}
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
             initialUnassignedOpen={searchParams.get("asesor") === "sin-asignar"}
