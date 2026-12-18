@@ -18,8 +18,12 @@ import {
   loadMember,
   readSwitch,
 } from "@/lib/auth/account-switch-server";
+import { sameOrigin } from "@/lib/auth/account-switch";
 
-export async function POST() {
+export async function POST(request: Request) {
+  if (!sameOrigin(request)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   const supabase = await createClient();
   const {
     data: { user },

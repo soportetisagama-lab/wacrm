@@ -14,7 +14,7 @@
 // src/app/api/account/switch/*.
 // ============================================================
 
-import { canSwitchAccount, isAccountRole } from './roles';
+import { canSwitchAccount, isAccountRole, roleRank } from './roles';
 
 /** httpOnly cookie with the sealed admin session. */
 export const SWITCH_COOKIE = 'wacrm_switch';
@@ -105,7 +105,8 @@ export type SwitchDenial =
   | 'other_account'
   | 'target_inactive'
   | 'target_is_admin_self'
-  | 'already_current';
+  | 'already_current'
+  | 'target_outranks';
 
 /**
  * May `admin` (the real admin, never the impersonated member) switch
@@ -128,6 +129,9 @@ export function checkSwitchTarget(
   // Going back to yourself is "Volver a administrador", not a switch.
   if (target.user_id === admin.user_id) return 'target_is_admin_self';
   if (target.user_id === currentUserId) return 'already_current';
+  // Nunca hacia un rol más alto (un admin no puede entrar como owner).
+  if (!isAccountRole(target.account_role)) return 'target_outranks';
+  if (roleRank(target.account_role) > roleRank(admin.account_role)) return 'target_outranks';
   return null;
 }
 
@@ -150,4 +154,19 @@ export function hasSwitchFlag(cookieHeader: string | null | undefined): boolean 
   return cookieHeader
     .split(';')
     .some((c) => c.trim() === `${SWITCH_FLAG_COOKIE}=1`);
+}
+
+/**
+ * CSRF: el POST solo vale si viene de esta misma app. Sin cabecera Origin
+ * (algunos navegadores antiguos) se acepta; la cookie SameSite=Lax cubre ese caso.
+ */
+export function sameOrigin(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return true;
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  try {
+    return !!host && new URL(origin).host === host.split(',')[0].trim();
+  } catch {
+    return false;
+  }
 }
