@@ -932,8 +932,9 @@ export async function derivarAuto(
       : clasificacion?.tipo === 'atc'
         ? MOTIVO_ATC_TEXTO[clasificacion.motivo]
         : ''
-    // Facebook/Instagram: lo que quiere el cliente, para la descripción del lead.
-    const resumen = canalSocial && !alerta ? await resumirSeguro(deps, conv.account_id, conversationId) : ''
+    // Facebook/Instagram: lo que quiere el cliente, para la descripción del
+    // lead (también si queda como alerta: la ATC crea el lead con él).
+    const resumen = canalSocial ? await resumirSeguro(deps, conv.account_id, conversationId) : ''
     let body: RespuestaPhp
     try {
       const res = await llamarPhpDerivar(env.url, env.secret, fetchFn, {
@@ -1882,7 +1883,9 @@ export async function reclasificarAtcSiContenidoReal(
         nombre: contact?.name?.trim() ?? '',
         codigo_anuncio: codigoAnuncio,
         conversation_id: conversationId,
-        ...(canalSocial ? { canal_social: canalSocial } : {}),
+        ...(canalSocial
+          ? { canal_social: canalSocial, resumen: await resumirSeguro(deps, conv.account_id, conversationId) }
+          : {}),
         destino: 'ATC',
         motivo_atc: MOTIVO_ALERTA_TEXTO.reclasificado,
         alerta: 'reclasificado',

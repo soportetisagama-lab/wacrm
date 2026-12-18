@@ -52,7 +52,6 @@ export function SocialConfig() {
   const [status, setStatus] = useState<SocialStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [togglingAgents, setTogglingAgents] = useState(false);
   const [pageId, setPageId] = useState('');
   const [token, setToken] = useState('');
   const [wantMessenger, setWantMessenger] = useState(true);
@@ -127,24 +126,6 @@ export function SocialConfig() {
       toast.error(t('saveFailed'));
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleToggleAgents = async (checked: boolean) => {
-    setTogglingAgents(true);
-    try {
-      const res = await fetch('/api/social/config', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ show_to_agents: checked }),
-      });
-      if (!res.ok) {
-        toast.error(t('saveFailed'));
-        return;
-      }
-      setStatus((s) => (s ? { ...s, show_to_agents: checked } : s));
-    } finally {
-      setTogglingAgents(false);
     }
   };
 
@@ -269,17 +250,11 @@ export function SocialConfig() {
               </div>
             ))}
 
-            <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
-              <div>
-                <p className="text-sm font-medium text-foreground">{t('showToAgentsLabel')}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{t('showToAgentsHint')}</p>
-              </div>
-              <Switch
-                checked={status?.show_to_agents ?? false}
-                onCheckedChange={(checked) => void handleToggleAgents(checked)}
-                disabled={togglingAgents}
-                aria-label={t('showToAgentsLabel')}
-              />
+            {/* Who sees these chats is fixed (lib/channels/types canViewChannel,
+                migration 102): everyone except Asesores. No toggle. */}
+            <div className="rounded-lg border border-border p-3">
+              <p className="text-sm font-medium text-foreground">{t('showToAgentsLabel')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t('showToAgentsHint')}</p>
             </div>
           </CardContent>
         </Card>

@@ -199,17 +199,10 @@ export function TikTokConfig() {
                 aria-label={t('enabledLabel')}
               />
             </div>
-            <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
-              <div>
-                <p className="text-sm font-medium text-foreground">{t('showToAgentsLabel')}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{t('showToAgentsHint')}</p>
-              </div>
-              <Switch
-                checked={conn.show_to_agents}
-                onCheckedChange={(checked) => void patch({ show_to_agents: checked })}
-                disabled={busy}
-                aria-label={t('showToAgentsLabel')}
-              />
+            {/* Fixed rule (migration 102): everyone except Asesores. No toggle. */}
+            <div className="rounded-lg border border-border p-3">
+              <p className="text-sm font-medium text-foreground">{t('showToAgentsLabel')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t('showToAgentsHint')}</p>
             </div>
           </>
         ) : (
