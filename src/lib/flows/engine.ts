@@ -4536,3 +4536,77 @@ export async function startFlowRunAtNode(args: {
     args.isReentry,
   );
 }
+
+/**
+ * Llamada perdida de un cliente que nunca escribió: le manda la misma
+ * bienvenida que recibiría con su primer mensaje (el flujo activo con
+ * trigger first_inbound_message, o returning_message si no hay). Una
+ * llamada entrante abre la ventana de 24 h, así que el mensaje sale.
+ * No hace nada si ya hay mensajes en el chat, un flujo en curso, o el
+ * chat está tomado por un asesor. Nunca lanza.
+ */
+export async function startWelcomeAfterMissedCall(args: {
+  accountId: string;
+  contactId: string;
+  conversationId: string;
+  waCallId: string;
+}): Promise<DispatchInboundResult> {
+  const none: DispatchInboundResult = { consumed: false, outcome: "no_match" };
+  const db = supabaseAdmin();
+  try {
+    // Solo la primera vez: sin mensajes en ningún chat del contacto y sin
+    // llamadas anteriores a esta.
+    const { data: convs } = await db
+      .from("conversations")
+      .select("id")
+      .eq("contact_id", args.contactId);
+    const convIds = ((convs ?? []) as { id: string }[]).map((c) => c.id);
+    if (!convIds.includes(args.conversationId)) convIds.push(args.conversationId);
+    const { count: msgCount, error: msgErr } = await db
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .in("conversation_id", convIds);
+    if (msgErr || (msgCount ?? 0) > 0) return none;
+    const { count: callCount, error: callErr } = await db
+      .from("whatsapp_calls")
+      .select("id", { count: "exact", head: true })
+      .eq("contact_id", args.contactId)
+      .neq("wa_call_id", args.waCallId);
+    if (callErr || (callCount ?? 0) > 0) return none;
+    if (await loadActiveRunForContact(db, args.accountId, args.contactId)) return none;
+    const gate = await loadConversationGateInfo(db, args.conversationId);
+    if (!isConversationBotEligible(gate)) return none;
+    if (parseAwaitingPhone(gate?.ai_handoff_summary)) return none;
+    if (await isRecentLineTransfer(db, args.conversationId)) return none;
+
+    const { data: flows } = await db
+      .from("flows")
+      .select("*")
+      .eq("account_id", args.accountId)
+      .eq("status", "active")
+      .in("trigger_type", ["first_inbound_message", "returning_message"])
+      .order("created_at", { ascending: true });
+    const typed = (flows ?? []) as FlowRow[];
+    const flow =
+      typed.find((f) => f.trigger_type === "first_inbound_message" && f.entry_node_id) ??
+      typed.find((f) => f.trigger_type === "returning_message" && f.entry_node_id);
+    if (!flow) return none;
+    const nodes = await loadAllNodes(db, flow.id);
+    if (!nodes.has(flow.entry_node_id!)) return none;
+    return await insertAndAdvanceRun(
+      db,
+      flow,
+      flow.entry_node_id!,
+      args.contactId,
+      args.conversationId,
+      nodes,
+      { reason: "missed_call", wa_call_id: args.waCallId },
+    );
+  } catch (err) {
+    console.error(
+      "[flows] startWelcomeAfterMissedCall threw:",
+      err instanceof Error ? err.message : err,
+    );
+    return none;
+  }
+}
