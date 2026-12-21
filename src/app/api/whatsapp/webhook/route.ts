@@ -24,6 +24,7 @@ import {
   matchesKeywordTrigger,
   resolveTemplateButtonAction,
   startFlowRunAtNode,
+  startWelcomeAfterMissedCall,
 } from '@/lib/flows/engine'
 import { engineSendText } from '@/lib/flows/meta-send'
 import { restartWelcomeAfterPhoneKnown } from '@/lib/flows/welcome'
@@ -518,7 +519,7 @@ async function handleCallsChange(value: WhatsAppWebhookEntry['changes'][number][
     if (call.event === 'terminate') {
       const { data: row } = await admin
         .from('whatsapp_calls')
-        .select('id, status, direction, conversation_id, created_at')
+        .select('id, status, direction, conversation_id, contact_id, account_id, created_at')
         .eq('wa_call_id', call.id)
         .maybeSingle()
       if (!row) continue
@@ -551,6 +552,25 @@ async function handleCallsChange(value: WhatsAppWebhookEntry['changes'][number][
           })
           .eq('id', row.conversation_id)
           .or(`last_message_at.is.null,last_message_at.lte."${row.created_at}"`)
+      }
+      // Primera vez que nos contacta, solo con una llamada que nadie
+      // contestó: igual recibe la bienvenida (sin asesor asignado; ver
+      // startWelcomeAfterMissedCall). Solo si este terminate cerró la
+      // llamada recién (un replay ya la encuentra en missed/rejected).
+      if (
+        !answered &&
+        row.status === 'ringing' &&
+        row.direction === 'inbound' &&
+        row.conversation_id &&
+        row.contact_id &&
+        row.account_id
+      ) {
+        await startWelcomeAfterMissedCall({
+          accountId: row.account_id,
+          contactId: row.contact_id,
+          conversationId: row.conversation_id,
+          waCallId: call.id,
+        })
       }
       continue
     }
