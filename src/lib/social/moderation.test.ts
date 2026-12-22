@@ -220,6 +220,33 @@ describe('comment agent', () => {
     expect(sendPushToUser.mock.calls[0][0]).toBe('cm-1')
   })
 
+  it('on: a line without Community Manager hands the alert to the hub line', async () => {
+    says('reclamo')
+    vi.stubEnv(
+      'LINE_TRANSFER_CONFIG',
+      JSON.stringify({
+        from: 'Sagama Castor',
+        targets: [
+          { id: 'inox', label: 'Sagama Inox', url: 'https://inox.test', apiKey: 'k', template: 't', language: 'es' },
+        ],
+      }),
+    )
+    const fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const { db, tables } = setup('on')
+      tables.profiles = tables.profiles.filter((p) => p.account_role !== 'community_manager')
+      await processSocialComment(db, comment('Estafa, no me entregaron'), NOW)
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(fetch.mock.calls[0][0]).toBe('https://inox.test/api/v1/social/alerts')
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ line: 'Sagama Castor' })
+      expect(tables.notifications ?? []).toHaveLength(0)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('on: praise stays visible and is answered as always', async () => {
     says('elogio')
     const { db } = setup('on')
