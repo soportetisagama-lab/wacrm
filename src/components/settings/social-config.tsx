@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ChannelIcon } from '@/components/channels/channel-badge';
 import { CHANNEL_LABEL, type SocialChannel } from '@/lib/channels/types';
+import { CommentCampaigns } from './comment-campaigns';
 import { SettingsPanelHead } from './settings-panel-head';
 
 interface ChannelView {
@@ -325,6 +326,10 @@ export function SocialConfig() {
             </Button>
           </CardContent>
         </Card>
+      )}
+
+      {connected.length > 0 && status?.comment_replies && (
+        <CommentCampaigns repliesOn={status.comment_replies.enabled} />
       )}
 
       <Card>
