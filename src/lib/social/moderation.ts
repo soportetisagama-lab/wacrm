@@ -8,6 +8,7 @@
 //   'on'       the agent decides: private message, hide, alert.
 // Order matters: the private message goes first and the comment is only
 // hidden once the person has been reached, so a customer is never lost.
+// Only a listed word hides without that — and then there is an alert.
 // Nothing is ever deleted — hiding can be undone from the app.
 // ============================================================
 
@@ -157,9 +158,10 @@ export async function moderateComment(
       const reached = await deps.reachPrivately()
       record.dm_status = reached
       if (reached === 'failed') {
-        // Not reached: stays visible so somebody can answer it.
-        hide = false
-        alert ??= 'mensaje'
+        // Not reached: stays visible so somebody can answer it, unless a
+        // listed word always hides it. Either way the alert says so.
+        hide = word !== null
+        alert = 'mensaje'
       }
     }
     if (hide && !claimed.alreadyHidden) {
@@ -183,7 +185,10 @@ export async function moderateComment(
 
   if (acting && alert) {
     const visible = !(record.hidden === true || claimed.alreadyHidden)
-    await alertCommunityManagers(db, config.account_id, comment, alert, visible)
+    // Safe to group only when nobody is left waiting because of it.
+    const outageOnly =
+      alert === 'ocultar' || (alert === 'sin_ia' && (record.dm_status === 'sent' || record.dm_status === 'already'))
+    await alertCommunityManagers(db, config.account_id, comment, alert, { visible, outageOnly })
   }
   console.log(
     `[comment-agent] ${comment.channel} comment ${comment.commentId}: mode=${settings.mode} category=${record.category ?? '-'} hide=${decision.hide} hidden=${record.hidden ?? false} dm=${record.dm_status ?? '-'} alert=${alert ?? '-'}`,
@@ -192,7 +197,8 @@ export async function moderateComment(
 
 // ---- Alerts -------------------------------------------------------
 
-/** Outages repeat with every comment: one alert per account and hour. */
+/** Outages repeat with every comment: one alert per account and hour,
+ *  as long as each person was written to. */
 const OUTAGE_ALERT_EVERY_MS = 60 * 60_000
 const lastOutageAlert = new Map<string, number>()
 
@@ -232,9 +238,9 @@ async function alertCommunityManagers(
   accountId: string,
   comment: SocialCommentEvent,
   reason: AlertReason,
-  visible: boolean,
+  { visible, outageOnly }: { visible: boolean; outageOnly: boolean },
 ): Promise<void> {
-  if (reason === 'sin_ia' || reason === 'ocultar') {
+  if (outageOnly) {
     const key = `${accountId}|${reason}`
     const last = lastOutageAlert.get(key)
     if (last !== undefined && Date.now() - last < OUTAGE_ALERT_EVERY_MS) return

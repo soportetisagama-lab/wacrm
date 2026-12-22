@@ -40,7 +40,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   // Analista only works the Panel + Mensajes report, Community Manager
-  // only Panel + Bandeja + Contactos — typing another route by hand
+  // only COMMUNITY_MANAGER_ROUTES — typing another route by hand
   // bounces back to the Panel (RLS keeps their data scoped anyway; this
   // just keeps the app matching their menu).
   useEffect(() => {
