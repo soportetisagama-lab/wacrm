@@ -12,7 +12,9 @@
 //      one fails the other still goes. Errors are logged and stored.
 // When the person answers the private message, it arrives as a normal
 // DM and goes through lib/social/inbound.ts (bandeja, bot, derivación).
-// Texts never carry prices (checked on save and again here).
+// Texts never carry prices (checked on save and again here). A comment
+// with a word of a running campaign (./comment-campaigns, migration 106)
+// gets that campaign's texts instead of the general ones.
 //
 // With the comment agent on (./moderation, migration 105) it decides
 // first which of these replies go out, and hides the comment afterwards.
@@ -26,6 +28,7 @@ import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { hasPrice } from '@/lib/ai/learning/guards'
 import { awaitingPhoneSummary, loadContactPhoneState } from '@/lib/ai/awaiting-phone'
 import { CHANNEL_LABEL } from '@/lib/channels/types'
+import { findCampaign } from './comment-campaigns'
 import { manualCommenterId } from './comment-inbox'
 import { GraphApiError, replyToComment, sendPrivateReply } from './graph'
 import { loadModerationSettings, moderateComment, type ReachResult } from './moderation'
@@ -315,7 +318,10 @@ async function answerComment(
   const publicRecently = prev.some((r) => r.public_sent_at && Date.parse(r.public_sent_at) >= cutoff)
   const privateAlready = prev.some((r) => r.private_sent_at)
 
-  const { publicText, privateText } = commentReplyTexts(config)
+  const campaign = await findCampaign(db, config.account_id, comment.text, now)
+  const { publicText, privateText } = campaign
+    ? { publicText: campaign.public_text, privateText: campaign.private_text }
+    : commentReplyTexts(config)
   const wantPublic = !opts.privateOnly && !comment.live && !publicRecently && !hasPrice(publicText)
   const wantPrivate =
     !privateAlready && now - comment.timestamp <= PRIVATE_REPLY_MAX_AGE_MS && !hasPrice(privateText)
@@ -404,7 +410,7 @@ async function answerComment(
   }
 
   console.log(
-    `[social-webhook] ${comment.channel} comment ${comment.commentId}: public=${result.public} private=${result.private}`,
+    `[social-webhook] ${comment.channel} comment ${comment.commentId}: public=${result.public} private=${result.private} campaign=${campaign?.id ?? '-'}`,
   )
   return result
 }
