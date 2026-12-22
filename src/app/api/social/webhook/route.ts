@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server'
 
 import { sameSecret, verifyHubSignature } from '@/lib/whatsapp/webhook-signature'
+import { forwardSocialEntries, parseSocialRoutes, splitByRoute } from '@/lib/social/forward'
 import { processSocialWebhookBody } from '@/lib/social/inbound'
 import { channelForObject, summarizeSocialWebhook } from '@/lib/social/parse'
 
@@ -68,16 +69,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ status: 'ignored' }, { status: 200 })
   }
 
+  // Pages of other lines served by this same Meta app (lib/social/forward).
+  const { local, remote } = splitByRoute(body, parseSocialRoutes(process.env.META_SOCIAL_ROUTES))
+
   // Ack fast (Meta retries slow acks → duplicates), finish the work in
   // `after()` so the runtime keeps the function alive until it's done —
   // same reasoning as the WhatsApp webhook.
-  after(async () => {
-    try {
-      await processSocialWebhookBody(body)
-    } catch (error) {
-      console.error('[social webhook] processing failed:', error)
-    }
-  })
+  if (local) {
+    after(async () => {
+      try {
+        await processSocialWebhookBody(local)
+      } catch (error) {
+        console.error('[social webhook] processing failed:', error)
+      }
+    })
+  }
+
+  // Not acked → Meta redelivers. Our own entries are safe to receive
+  // again: every mid / comment id is claimed before it is processed.
+  if (!(await forwardSocialEntries(remote))) {
+    return NextResponse.json({ error: 'Forward failed' }, { status: 503 })
+  }
 
   return NextResponse.json({ status: 'received' }, { status: 200 })
 }

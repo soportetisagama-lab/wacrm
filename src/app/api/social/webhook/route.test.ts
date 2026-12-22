@@ -116,6 +116,30 @@ describe('POST /api/social/webhook', () => {
     expect(processSocialWebhookBody).toHaveBeenCalledWith(JSON.parse(body))
   })
 
+  it("hands another line's page over, keeps ours, and does not ack a failed delivery", async () => {
+    process.env.META_SOCIAL_ROUTES = '111=https://castor.example'
+    process.env.META_SOCIAL_FORWARD_SECRET = 'shared'
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const mixed = JSON.stringify({ object: 'page', entry: [{ id: '111' }, { id: '222' }] })
+      expect((await POST(post(mixed, sign(mixed)))).status).toBe(200)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      await scheduled[0]()
+      expect(processSocialWebhookBody).toHaveBeenLastCalledWith({ object: 'page', entry: [{ id: '222' }] })
+
+      scheduled.length = 0
+      fetchMock.mockResolvedValue(new Response('', { status: 500 }))
+      const only = JSON.stringify({ object: 'page', entry: [{ id: '111' }] })
+      expect((await POST(post(only, sign(only)))).status).toBe(503)
+      expect(scheduled).toHaveLength(0)
+    } finally {
+      vi.unstubAllGlobals()
+      delete process.env.META_SOCIAL_ROUTES
+      delete process.env.META_SOCIAL_FORWARD_SECRET
+    }
+  })
+
   it('acknowledges but ignores objects that are not Instagram/Messenger', async () => {
     const other = JSON.stringify({ object: 'whatsapp_business_account', entry: [] })
     const res = await POST(post(other, sign(other)))
