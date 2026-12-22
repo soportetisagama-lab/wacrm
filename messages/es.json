@@ -655,6 +655,10 @@
       "adId": "ID del anuncio",
       "collapseAd": "Colapsar anuncio",
       "expandAd": "Expandir anuncio",
+      "commentSource": "Comentario del cliente",
+      "commentUnavailable": "No se pudo leer el comentario.",
+      "commentPost": "Publicación",
+      "viewPost": "Ver publicación",
       "noPhoneNumber": "Sin número de teléfono"
     },
     "aiBanner": {

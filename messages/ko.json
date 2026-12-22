@@ -655,6 +655,10 @@
       "adId": "광고 ID",
       "collapseAd": "광고 접기",
       "expandAd": "광고 펼치기",
+      "commentSource": "고객 댓글",
+      "commentUnavailable": "댓글을 불러올 수 없습니다.",
+      "commentPost": "게시물",
+      "viewPost": "게시물 보기",
       "noPhoneNumber": "전화번호 없음"
     },
     "aiBanner": {
