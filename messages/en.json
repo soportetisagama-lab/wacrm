@@ -2540,6 +2540,67 @@
     "notificationsBlockedHint": "Notifications are blocked in the browser. Enable them from the site settings to get alerts."
   },
   "Agents": {
+    "comments": {
+      "tab": "Comments",
+      "title": "Comment agent",
+      "description": "Reviews new Facebook and Instagram comments around the clock. It messages people who ask, hides the comments and alerts the Community Manager about complaints. It never deletes.",
+      "mode": {
+        "off": "Off",
+        "observe": "Observe",
+        "on": "On"
+      },
+      "modeHint": {
+        "off": "The agent reviews nothing. Comments are answered as always.",
+        "observe": "The agent only notes what it would do and hides nothing. Comments are answered as always.",
+        "on": "The agent messages, hides and alerts on its own."
+      },
+      "noCommunityManager": "This line has no user with the Community Manager role: nobody will get the complaint alerts.",
+      "notReady": "The agent isn't available on this line yet: migration 105 hasn't been applied to the database.",
+      "loadFailed": "Couldn't load the comments.",
+      "retry": "Retry",
+      "refresh": "Refresh",
+      "saveFailed": "Couldn't save the change.",
+      "saved": "Change saved",
+      "historyTitle": "History",
+      "historyDescription": "The last 100 reviewed comments. A hidden comment is still visible to its author and their friends.",
+      "empty": "No reviewed comments yet.",
+      "noName": "No name",
+      "noText": "(photo or sticker)",
+      "open": "View on Facebook",
+      "show": "Show again",
+      "hide": "Hide",
+      "nowHidden": "Comment hidden",
+      "nowVisible": "The comment is visible again",
+      "hidden": "Hidden",
+      "visible": "Visible",
+      "byHand": "Changed by hand",
+      "hideFailed": "Couldn't hide it",
+      "wouldHide": "Would hide it",
+      "wouldHideAndWrite": "Would message them and hide it",
+      "wouldAlert": "Would keep it visible and alert",
+      "wouldKeep": "Would keep it visible",
+      "dm": {
+        "sent": "Message sent",
+        "already": "Already messaged",
+        "failed": "Couldn't send the message"
+      },
+      "category": {
+        "insulto": "Insult",
+        "spam": "Spam",
+        "reclamo": "Complaint",
+        "duda": "Doubt",
+        "critica": "Criticism",
+        "consulta": "Inquiry",
+        "elogio": "Praise",
+        "otro": "Other",
+        "none": "Unclassified"
+      },
+      "wordsTitle": "Words that are always hidden",
+      "wordsDescription": "A comment with any of these words or phrases is hidden. Case and accents don't matter.",
+      "wordPlaceholder": "Type a word or phrase",
+      "add": "Add",
+      "removeWord": "Remove {word}"
+    },
     "usage": {
       "title": "Token usage",
       "description": "Tokens spent on your provider key by drafts and the auto-reply bot. Counts only — no message content is stored here.",

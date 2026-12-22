@@ -76,6 +76,8 @@ export function UnreadNotificationsProvider({
                 onClick: () => {
                   if (row.conversation_id) {
                     router.push(`/inbox?c=${row.conversation_id}`);
+                  } else if (row.type === "comment_alert") {
+                    router.push("/agents?tab=comments");
                   } else {
                     router.push("/notifications");
                   }

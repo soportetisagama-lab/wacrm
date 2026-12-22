@@ -201,6 +201,10 @@ export const COMMUNITY_MANAGER_ROUTES: readonly string[] = [
   '/dashboard',
   '/inbox',
   '/contacts',
+  // Comment agent alerts, and where notifications are switched on.
+  '/notifications',
+  // Only the "Comentarios" tab (canModerateComments).
+  '/agents',
   '/settings',
 ];
 
@@ -304,6 +308,15 @@ export function canDraftWithAi(role: AccountRole): boolean {
  */
 export function canDeleteContacts(role: AccountRole): boolean {
   return hasMinRole(role, 'gerencia');
+}
+
+/**
+ * Owner / admin / community_manager: see what the comment agent did and
+ * hide or show a comment by hand. Switching the agent or editing its
+ * words stays with canEditSettings.
+ */
+export function canModerateComments(role: AccountRole): boolean {
+  return canEditSettings(role) || role === 'community_manager';
 }
 
 /**

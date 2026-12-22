@@ -13,6 +13,9 @@
 // When the person answers the private message, it arrives as a normal
 // DM and goes through lib/social/inbound.ts (bandeja, bot, derivación).
 // Texts never carry prices (checked on save and again here).
+//
+// With the comment agent on (./moderation, migration 105) it decides
+// first which of these replies go out, and hides the comment afterwards.
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -24,6 +27,7 @@ import { hasPrice } from '@/lib/ai/learning/guards'
 import { awaitingPhoneSummary, loadContactPhoneState } from '@/lib/ai/awaiting-phone'
 import { CHANNEL_LABEL } from '@/lib/channels/types'
 import { GraphApiError, replyToComment, sendPrivateReply } from './graph'
+import { loadModerationSettings, moderateComment, type ReachResult } from './moderation'
 import { parseSocialComments, type SocialCommentEvent } from './parse'
 import { findOrCreateSocialContact, findOrCreateSocialConversation } from './thread'
 
@@ -192,8 +196,66 @@ export async function processSocialComment(
     return 'disabled'
   }
   const config = cfgData as CommentReplyConfig | null
-  if (!config || !config.enabled || config.comment_replies_enabled !== true) return 'disabled'
+  if (!config || !config.enabled) return 'disabled'
 
+  // Edits and replies under another comment are never auto-answered.
+  const repliesOn = config.comment_replies_enabled === true && !comment.nested && !comment.edited
+  let outcome: CommentOutcome = 'disabled'
+  const answerAsToday = async () => {
+    if (repliesOn) outcome = await answerComment(db, config, comment, now)
+  }
+
+  // Instagram Live comments can't be hidden: they skip the agent.
+  const settings = comment.live ? null : await loadModerationSettings(db, config.account_id)
+  // Observing never delays or changes the normal reply.
+  if (settings?.mode !== 'on') await answerAsToday()
+  if (settings && settings.mode !== 'off') {
+    await moderateComment(db, config, comment, settings, {
+      answerAsToday,
+      reachPrivately: async () => {
+        outcome = await answerComment(db, config, comment, now, { privateOnly: true })
+        return reachResult(db, comment, outcome)
+      },
+    })
+  }
+  return outcome
+}
+
+const ALREADY_REPLIED_RE = /code=10900|already replied|ya tiene una respuesta/i
+
+/** Did the private message reach the person, now or on an earlier comment? */
+async function reachResult(
+  db: SupabaseClient,
+  comment: SocialCommentEvent,
+  outcome: CommentOutcome,
+): Promise<ReachResult> {
+  if (typeof outcome === 'object' && outcome.private === 'sent') return 'sent'
+  // Skipped (one private message per person and post) or already claimed; or refused
+  // because the comment already has its private reply (error 10900).
+  let query = db
+    .from('social_comment_replies')
+    .select('comment_id, private_sent_at, private_error')
+    .eq('channel', comment.channel)
+    .eq('commenter_id', comment.commenterId)
+  query = comment.postId ? query.eq('post_id', comment.postId) : query.is('post_id', null)
+  const { data } = await query
+  const rows = (data ?? []) as { comment_id: string; private_sent_at: string | null; private_error: string | null }[]
+  const reached = rows.some(
+    (r) =>
+      r.private_sent_at ||
+      (r.comment_id === comment.commentId && ALREADY_REPLIED_RE.test(r.private_error ?? '')),
+  )
+  return reached ? 'already' : 'failed'
+}
+
+/** Steps 2–4: claim, limits and the replies themselves. */
+async function answerComment(
+  db: SupabaseClient,
+  config: CommentReplyConfig,
+  comment: SocialCommentEvent,
+  now: number,
+  opts: { privateOnly?: boolean } = {},
+): Promise<CommentOutcome> {
   // 2. Claim the comment (PRIMARY KEY channel + comment_id).
   const { error: claimError } = await db.from('social_comment_replies').insert({
     channel: comment.channel,
@@ -225,7 +287,7 @@ export async function processSocialComment(
   const privateAlready = prev.some((r) => r.private_sent_at)
 
   const { publicText, privateText } = commentReplyTexts(config)
-  const wantPublic = !comment.live && !publicRecently && !hasPrice(publicText)
+  const wantPublic = !opts.privateOnly && !comment.live && !publicRecently && !hasPrice(publicText)
   const wantPrivate =
     !privateAlready && now - comment.timestamp <= PRIVATE_REPLY_MAX_AGE_MS && !hasPrice(privateText)
 
