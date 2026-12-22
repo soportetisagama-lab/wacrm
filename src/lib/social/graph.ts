@@ -60,6 +60,8 @@ export function isThreadControlError(err: unknown): boolean {
 }
 
 const GRAPH_TIMEOUT_MS = 20_000
+/** Inbox context lookups: optional, so they give up early. */
+const CONTEXT_TIMEOUT_MS = 8_000
 /** Meta downloads the file from our URL before answering. */
 const GRAPH_ATTACHMENT_TIMEOUT_MS = 60_000
 
@@ -214,6 +216,68 @@ export async function fetchSocialProfile(args: {
     return { name, username: null, avatarUrl: d.profile_pic ?? null }
   } catch (err) {
     console.warn('[social] profile lookup failed:', err instanceof Error ? err.message : err)
+    return null
+  }
+}
+
+/** A comment's text and author name. Null when Meta doesn't return it. */
+export async function fetchSocialComment(args: {
+  channel: MetaSocialChannel
+  commentId: string
+  accessToken: string
+}): Promise<{ text: string | null; author: string | null } | null> {
+  try {
+    const fields = args.channel === 'instagram' ? 'text,username' : 'message,from'
+    const d = await graphFetch<{ text?: string; username?: string; message?: string; from?: { name?: string } }>(
+      `${encodeURIComponent(args.commentId)}?fields=${fields}`,
+      { accessToken: args.accessToken, timeoutMs: CONTEXT_TIMEOUT_MS },
+    )
+    return {
+      text: d.text || d.message || null,
+      author: d.username ? `@${d.username}` : d.from?.name || null,
+    }
+  } catch (err) {
+    console.warn('[social] comment lookup failed:', err instanceof Error ? err.message : err)
+    return null
+  }
+}
+
+export interface SocialPost {
+  text: string | null
+  imageUrl: string | null
+  url: string | null
+}
+
+/** The post / ad (Facebook) or media (Instagram) a comment was written on. */
+export async function fetchSocialPost(args: {
+  channel: MetaSocialChannel
+  postId: string
+  accessToken: string
+}): Promise<SocialPost | null> {
+  try {
+    const id = encodeURIComponent(args.postId)
+    const opts = { accessToken: args.accessToken, timeoutMs: CONTEXT_TIMEOUT_MS }
+    if (args.channel === 'instagram') {
+      const d = await graphFetch<{
+        caption?: string
+        permalink?: string
+        media_type?: string
+        media_url?: string
+        thumbnail_url?: string
+      }>(`${id}?fields=caption,permalink,media_type,media_url,thumbnail_url`, opts)
+      return {
+        text: d.caption || null,
+        imageUrl: d.thumbnail_url || (d.media_type === 'VIDEO' ? null : d.media_url) || null,
+        url: d.permalink || null,
+      }
+    }
+    const d = await graphFetch<{ message?: string; permalink_url?: string; full_picture?: string }>(
+      `${id}?fields=message,permalink_url,full_picture`,
+      opts,
+    )
+    return { text: d.message || null, imageUrl: d.full_picture || null, url: d.permalink_url || null }
+  } catch (err) {
+    console.warn('[social] post lookup failed:', err instanceof Error ? err.message : err)
     return null
   }
 }

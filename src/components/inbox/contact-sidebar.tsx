@@ -29,6 +29,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
+import { CommentContextCard } from "./comment-context-card";
 import { ContactTagPicker } from "./contact-tag-picker";
 import { CONTACT_TAGS_CHANGED_EVENT } from "@/lib/inbox/conversations";
 import { isBroadcastTag, withoutBroadcastTags } from "@/lib/tags/broadcast-tags";
@@ -360,6 +361,11 @@ export function ContactSidebar({ contact, conversationId }: ContactSidebarProps)
               </div>
             )}
           </div>
+
+          {/* Facebook / Instagram: the comment and post the chat came from */}
+          {isSocialContact && conversationId && (
+            <CommentContextCard key={conversationId} conversationId={conversationId} />
+          )}
 
           {/* Ad attribution (CTWA referral) */}
           {referrals.length > 0 && (

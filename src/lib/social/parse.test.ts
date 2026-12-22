@@ -326,6 +326,8 @@ describe('parseSocialComments', () => {
         commentId: `${PAGE_ID}_POST_C1`,
         postId: `${PAGE_ID}_POST`,
         commenterId: 'USER-1',
+        commenterName: 'Ana',
+        text: 'Info por favor',
         timestamp: 1_790_000_100_000,
         live: false,
       },
@@ -361,6 +363,10 @@ describe('parseSocialComments', () => {
       ['IGC-2', 'M-2', 'IGU-2', true],
     ])
     expect(out[0].timestamp).toBe(1_790_000_000_000)
+    expect(out.map((c) => [c.commenterName, c.text])).toEqual([
+      ['@ana', 'Hola'],
+      [null, 'Hola'],
+    ])
   })
 
   it('ignores the Instagram account own comments and replies to comments', () => {
