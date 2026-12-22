@@ -340,6 +340,9 @@ export interface SocialCommentEvent {
   postId: string | null
   /** Who commented (app-scoped id). */
   commenterId: string
+  /** Name (Facebook) or @username (Instagram), when Meta sends it. */
+  commenterName: string | null
+  text: string | null
   /** Comment time in ms (falls back to entry.time / now). */
   timestamp: number
   /** Instagram Live comment: Meta only allows the private reply. */
@@ -393,6 +396,8 @@ export function parseSocialComments(body: unknown): SocialCommentEvent[] {
           commentId,
           postId,
           commenterId,
+          commenterName: str(from?.name),
+          text: str(value.message),
           timestamp: toMs(value.created_time) ?? entryTime ?? Date.now(),
           live: false,
         })
@@ -403,12 +408,15 @@ export function parseSocialComments(body: unknown): SocialCommentEvent[] {
       const commentId = str(value.id)
       if (!commentId || !commenterId || commenterId === externalId) continue
       if (str(value.parent_id)) continue
+      const username = str(from?.username)
       out.push({
         channel,
         externalId,
         commentId,
         postId: str(obj(value.media)?.id),
         commenterId,
+        commenterName: username ? `@${username}` : null,
+        text: str(value.text),
         timestamp: entryTime ?? Date.now(),
         live: field === 'live_comments',
       })
