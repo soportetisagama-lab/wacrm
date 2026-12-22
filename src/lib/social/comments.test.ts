@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const replyToComment = vi.fn()
 const sendPrivateReply = vi.fn()
+const fetchSocialProfile = vi.fn()
 
 vi.mock('./graph', () => {
   class GraphApiError extends Error {
@@ -17,7 +18,7 @@ vi.mock('./graph', () => {
     GraphApiError,
     replyToComment: (a: unknown) => replyToComment(a),
     sendPrivateReply: (a: unknown) => sendPrivateReply(a),
-    fetchSocialProfile: async () => ({ name: 'Ana Pérez', username: null, avatarUrl: null }),
+    fetchSocialProfile: () => fetchSocialProfile(),
   }
 })
 
@@ -58,6 +59,8 @@ function comment(overrides: Partial<SocialCommentEvent> = {}): SocialCommentEven
     commentId: 'c-1',
     postId: 'PAGE-1_POST-1',
     commenterId: 'USER-9',
+    commenterName: 'Ana P.',
+    text: '¿Hacen barras?',
     timestamp: NOW - 60_000,
     live: false,
     ...overrides,
@@ -67,6 +70,7 @@ function comment(overrides: Partial<SocialCommentEvent> = {}): SocialCommentEven
 beforeEach(() => {
   replyToComment.mockResolvedValue('reply-1')
   sendPrivateReply.mockResolvedValue({ messageId: 'mid-1', recipientId: 'PSID-9' })
+  fetchSocialProfile.mockResolvedValue({ name: 'Ana Pérez', username: null, avatarUrl: null })
 })
 
 describe('processSocialComment', () => {
@@ -99,6 +103,18 @@ describe('processSocialComment', () => {
     expect(tables.contacts).toHaveLength(1)
     expect(tables.contacts[0]).toMatchObject({ channel: 'messenger', channel_user_id: 'PSID-9', phone: null })
     expect(tables.messages).toHaveLength(1)
+    expect(tables.social_comment_replies[0]).toMatchObject({
+      conversation_id: tables.conversations[0].id,
+      comment_text: '¿Hacen barras?',
+      commenter_name: 'Ana P.',
+    })
+  })
+
+  it('names the contact from the comment when Meta refuses the profile', async () => {
+    fetchSocialProfile.mockResolvedValueOnce(null)
+    const { db, tables } = fakeDb({ social_channel_configs: [cfg()] })
+    await processSocialComment(db, comment(), NOW)
+    expect(tables.contacts[0].name).toBe('Ana P.')
   })
 
   it('stores the private reply in the commenter conversation and waits for the number', async () => {
