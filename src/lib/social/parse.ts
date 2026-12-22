@@ -347,6 +347,10 @@ export interface SocialCommentEvent {
   timestamp: number
   /** Instagram Live comment: Meta only allows the private reply. */
   live: boolean
+  /** Written under another comment. Only the comment agent looks at it. */
+  nested?: boolean
+  /** An edit of an existing comment (Facebook). Same: agent only. */
+  edited?: boolean
 }
 
 function toMs(value: unknown): number | null {
@@ -356,11 +360,12 @@ function toMs(value: unknown): number | null {
 }
 
 /**
- * Normalize the new comments in one webhook body. Dropped: edits and
- * deletions (only verb "add"), the page's / account's own comments
- * (from.id === entry.id — our public replies would loop otherwise),
- * replies to other comments, and comments without an author id (we can't
- * tell they aren't ours).
+ * Normalize the comments in one webhook body. Dropped: deletions and the
+ * like (only verbs "add" / "edited"), the page's / account's own comments
+ * (from.id === entry.id — our public replies would loop otherwise), and
+ * comments without an author id (we can't tell they aren't ours).
+ * Edits and replies to other comments come flagged `edited` / `nested`:
+ * they are never auto-answered, only reviewed by the comment agent.
  */
 export function parseSocialComments(body: unknown): SocialCommentEvent[] {
   const env = obj(body) as RawEnvelope | null
@@ -383,13 +388,14 @@ export function parseSocialComments(body: unknown): SocialCommentEvent[] {
       const commenterId = str(from?.id)
 
       if (channel === 'messenger') {
-        if (field !== 'feed' || value.item !== 'comment' || value.verb !== 'add') continue
+        if (field !== 'feed' || value.item !== 'comment') continue
+        if (value.verb !== 'add' && value.verb !== 'edited') continue
         const commentId = str(value.comment_id)
         const postId = str(value.post_id)
         if (!commentId || !commenterId || commenterId === externalId) continue
         // A reply to another comment: parent_id is that comment, not the post.
         const parentId = str(value.parent_id)
-        if (parentId && parentId !== postId) continue
+        const nested = !!parentId && parentId !== postId
         out.push({
           channel,
           externalId,
@@ -400,6 +406,8 @@ export function parseSocialComments(body: unknown): SocialCommentEvent[] {
           text: str(value.message),
           timestamp: toMs(value.created_time) ?? entryTime ?? Date.now(),
           live: false,
+          ...(nested ? { nested: true } : {}),
+          ...(value.verb === 'edited' ? { edited: true } : {}),
         })
         continue
       }
@@ -407,7 +415,6 @@ export function parseSocialComments(body: unknown): SocialCommentEvent[] {
       if (field !== 'comments' && field !== 'live_comments') continue
       const commentId = str(value.id)
       if (!commentId || !commenterId || commenterId === externalId) continue
-      if (str(value.parent_id)) continue
       const username = str(from?.username)
       out.push({
         channel,
@@ -419,6 +426,7 @@ export function parseSocialComments(body: unknown): SocialCommentEvent[] {
         text: str(value.text),
         timestamp: entryTime ?? Date.now(),
         live: field === 'live_comments',
+        ...(str(value.parent_id) ? { nested: true } : {}),
       })
     }
   }

@@ -2541,6 +2541,67 @@
     "notificationsBlockedHint": "Las notificaciones están bloqueadas en el navegador. Actívalas desde la configuración del sitio para recibir avisos."
   },
   "Agents": {
+    "comments": {
+      "tab": "Comentarios",
+      "title": "Agente de comentarios",
+      "description": "Revisa los comentarios nuevos de Facebook e Instagram las 24 horas. Escribe por interno a quien consulta, oculta los comentarios y avisa los reclamos al Community Manager. Nunca borra.",
+      "mode": {
+        "off": "Apagado",
+        "observe": "Observación",
+        "on": "Encendido"
+      },
+      "modeHint": {
+        "off": "El agente no revisa nada. Los comentarios se responden como siempre.",
+        "observe": "El agente solo anota lo que haría, sin ocultar nada. Los comentarios se responden como siempre.",
+        "on": "El agente escribe por interno, oculta y avisa por su cuenta."
+      },
+      "noCommunityManager": "Esta línea no tiene un usuario con el rol Community Manager: nadie recibirá los avisos de reclamos.",
+      "notReady": "El agente todavía no está disponible en esta línea: falta aplicar la migración 105 en la base de datos.",
+      "loadFailed": "No se pudieron cargar los comentarios.",
+      "retry": "Reintentar",
+      "refresh": "Actualizar",
+      "saveFailed": "No se pudo guardar el cambio.",
+      "saved": "Cambio guardado",
+      "historyTitle": "Historial",
+      "historyDescription": "Los últimos 100 comentarios revisados. Un comentario oculto lo siguen viendo quien lo escribió y sus amigos.",
+      "empty": "Todavía no hay comentarios revisados.",
+      "noName": "Sin nombre",
+      "noText": "(foto o sticker)",
+      "open": "Ver en Facebook",
+      "show": "Volver a mostrar",
+      "hide": "Ocultar",
+      "nowHidden": "Comentario oculto",
+      "nowVisible": "El comentario se ve de nuevo",
+      "hidden": "Oculto",
+      "visible": "Visible",
+      "byHand": "Cambiado a mano",
+      "hideFailed": "No se pudo ocultar",
+      "wouldHide": "Lo ocultaría",
+      "wouldHideAndWrite": "Le escribiría por interno y lo ocultaría",
+      "wouldAlert": "Lo dejaría visible y avisaría",
+      "wouldKeep": "Lo dejaría visible",
+      "dm": {
+        "sent": "Mensaje enviado",
+        "already": "Ya tenía un mensaje",
+        "failed": "No se pudo enviar el mensaje"
+      },
+      "category": {
+        "insulto": "Insulto",
+        "spam": "Spam",
+        "reclamo": "Reclamo",
+        "duda": "Duda",
+        "critica": "Crítica",
+        "consulta": "Consulta",
+        "elogio": "Elogio",
+        "otro": "Otro",
+        "none": "Sin clasificar"
+      },
+      "wordsTitle": "Palabras que siempre se ocultan",
+      "wordsDescription": "Si un comentario tiene alguna de estas palabras o frases, se oculta. No importan las mayúsculas ni las tildes.",
+      "wordPlaceholder": "Escribe una palabra o frase",
+      "add": "Agregar",
+      "removeWord": "Quitar {word}"
+    },
     "usage": {
       "title": "Uso de tokens",
       "description": "Tokens gastados en tu clave de proveedor por los borradores y el bot de respuesta automática. Solo conteos — no se almacena contenido de mensajes aquí.",

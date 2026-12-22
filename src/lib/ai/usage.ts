@@ -15,6 +15,7 @@ export interface LogAiUsageArgs {
     | 'learning'
     | 'self_review'
     | 'eval'
+    | 'comment_moderation'
   provider: AiProvider
   model: string
   /** Provider usage; a no-op when null (nothing worth recording). */

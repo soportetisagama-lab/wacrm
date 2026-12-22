@@ -334,13 +334,18 @@ describe('parseSocialComments', () => {
     ])
   })
 
-  it('ignores the page own comments, edits, deletions, replies and other feed items', () => {
+  it('ignores the page own comments, deletions and other feed items', () => {
     expect(parseSocialComments(fbChange({ ...fbComment, from: { id: PAGE_ID } }))).toEqual([])
-    expect(parseSocialComments(fbChange({ ...fbComment, verb: 'edited' }))).toEqual([])
     expect(parseSocialComments(fbChange({ ...fbComment, verb: 'remove' }))).toEqual([])
-    expect(parseSocialComments(fbChange({ ...fbComment, parent_id: `${PAGE_ID}_POST_C0` }))).toEqual([])
     expect(parseSocialComments(fbChange({ ...fbComment, item: 'reaction' }))).toEqual([])
     expect(parseSocialComments(fbChange({ ...fbComment, from: undefined }))).toEqual([])
+  })
+
+  it('flags edits and replies to other comments', () => {
+    expect(parseSocialComments(fbChange({ ...fbComment, verb: 'edited' }))[0]).toMatchObject({ edited: true })
+    const nested = parseSocialComments(fbChange({ ...fbComment, parent_id: `${PAGE_ID}_POST_C0` }))[0]
+    expect(nested).toMatchObject({ nested: true })
+    expect(nested).not.toHaveProperty('edited')
   })
 
   it('parses Instagram comments and live comments', () => {
@@ -369,15 +374,15 @@ describe('parseSocialComments', () => {
     ])
   })
 
-  it('ignores the Instagram account own comments and replies to comments', () => {
+  it('ignores the Instagram account own comments and flags replies to comments', () => {
     const body = (value: Record<string, unknown>) => ({
       object: 'instagram',
       entry: [{ id: IG_ID, changes: [{ field: 'comments', value }] }],
     })
     expect(parseSocialComments(body({ id: 'IGC-1', from: { id: IG_ID }, media: { id: 'M' } }))).toEqual([])
     expect(
-      parseSocialComments(body({ id: 'IGC-1', parent_id: 'IGC-0', from: { id: 'IGU-1' }, media: { id: 'M' } })),
-    ).toEqual([])
+      parseSocialComments(body({ id: 'IGC-1', parent_id: 'IGC-0', from: { id: 'IGU-1' }, media: { id: 'M' } }))[0],
+    ).toMatchObject({ commentId: 'IGC-1', nested: true })
   })
 
   it('messaging-only bodies and other objects carry no comments', () => {

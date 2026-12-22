@@ -383,6 +383,25 @@ export async function replyToComment(args: {
 }
 
 /**
+ * Hide a comment from everyone but its author and their friends, or show
+ * it again. Facebook: `is_hidden` (pages_manage_engagement). Instagram:
+ * `hide` (instagram_manage_comments).
+ */
+export async function setCommentHidden(args: {
+  channel: MetaSocialChannel
+  commentId: string
+  hidden: boolean
+  accessToken: string
+}): Promise<void> {
+  const data = await graphFetch<{ success?: boolean }>(encodeURIComponent(args.commentId), {
+    method: 'POST',
+    accessToken: args.accessToken,
+    body: args.channel === 'instagram' ? { hide: args.hidden } : { is_hidden: args.hidden },
+  })
+  if (data?.success === false) throw new GraphApiError('Meta no aplicó el cambio al comentario', null, null)
+}
+
+/**
  * Private Reply: one DM to whoever wrote the comment, addressed by
  * `recipient.comment_id` through the Page's Send API
  * (`POST /{page-id}/messages`) — same call for Facebook comments and, via
