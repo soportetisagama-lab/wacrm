@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const graph = vi.hoisted(() => ({ replyToComment: vi.fn(), setCommentHidden: vi.fn() }))
-vi.mock('./graph', () => ({ GraphApiError: class extends Error {}, ...graph }))
+vi.mock('./graph', () => ({ GraphApiError: class extends Error { code = null }, ...graph }))
 vi.mock('@/lib/notifications/push-send', () => ({ sendPushToUser: vi.fn() }))
 
 import { fakeDb } from '@/lib/ai/learning/fake-db.testutil'

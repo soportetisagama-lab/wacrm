@@ -247,6 +247,27 @@ describe('comment agent', () => {
     }
   })
 
+  it('on: a comment already answered by hand still gets the private message, never a second reply', async () => {
+    says('consulta')
+    const { db, tables } = setup('on')
+    tables.social_comment_replies = [
+      {
+        channel: 'messenger',
+        comment_id: 'c-1',
+        account_id: 'acct-1',
+        post_id: 'POST-1',
+        commenter_id: 'manual:c-1',
+        public_reply_id: 'by-hand',
+      },
+    ]
+    await processSocialComment(db, comment('¿Precio?', { edited: true }), NOW)
+    expect(order).toEqual(['private'])
+    expect(tables.social_comment_replies).toEqual([
+      expect.objectContaining({ commenter_id: 'USER-9', public_reply_id: 'by-hand', private_message_id: 'mid-1' }),
+    ])
+    expect(tables.social_comment_moderation[0]).toMatchObject({ dm_status: 'sent', alert_reason: null })
+  })
+
   it('on: praise stays visible and is answered as always', async () => {
     says('elogio')
     const { db } = setup('on')

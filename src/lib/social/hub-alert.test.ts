@@ -36,6 +36,18 @@ describe('sendAlertToHub', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })))
     expect(await sendAlertToHub({ title: 'a', body: 'b' })).toBe(false)
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')))
-    expect(await sendAlertToHub({ title: 'a', body: 'b' })).toBe(false)
+    expect(await sendAlertToHub({ title: 'a', body: 'b' }, 0)).toBe(false)
+  })
+
+  it('tries once more while the hub restarts', async () => {
+    configure('inox')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 502 }))
+      .mockResolvedValue(new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetch)
+    expect(await sendAlertToHub({ title: 'a', body: 'b' }, 0)).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })
