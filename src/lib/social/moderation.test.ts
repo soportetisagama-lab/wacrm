@@ -208,6 +208,62 @@ describe('comment agent', () => {
     expect(tables.notifications).toHaveLength(1)
   })
 
+  it('on: with the AI down, every comment hidden by its word or left without message alerts', async () => {
+    classifyComment.mockResolvedValue(null)
+    const { db, tables } = setup('on')
+    await processSocialComment(db, comment('¿no es estafa? precio'), NOW)
+    await processSocialComment(db, comment('¿no es estafa?', { commentId: 'c-2', commenterId: 'U-2' }), NOW)
+    expect(order).toEqual(['hide', 'hide'])
+    expect(tables.notifications).toHaveLength(2)
+
+    graph.sendPrivateReply.mockRejectedValue(new GraphApiError('boom', 1, null))
+    await processSocialComment(db, comment('hola', { commentId: 'c-3', commenterId: 'U-3' }), NOW)
+    await processSocialComment(db, comment('hola', { commentId: 'c-4', commenterId: 'U-4' }), NOW)
+    expect(order).toEqual(['hide', 'hide'])
+    expect(tables.notifications).toHaveLength(4)
+  })
+
+  it('on: a listed word is hidden even if the message fails, with an alert', async () => {
+    says('duda')
+    graph.sendPrivateReply.mockRejectedValue(new GraphApiError('boom', 1, null))
+    const { db, tables } = setup('on')
+    await processSocialComment(db, comment('¿no es estafa?'), NOW)
+    expect(tables.social_comment_moderation[0]).toMatchObject({ hidden: true, alert_reason: 'mensaje' })
+    expect(tables.notifications).toHaveLength(1)
+  })
+
+  it('on: two comments at once — the second waits for how the first message ends', async () => {
+    vi.useFakeTimers()
+    try {
+      for (const ok of [true, false]) {
+        says('consulta')
+        const { db, tables } = setup('on')
+        graph.sendPrivateReply.mockImplementationOnce(async () => {
+          await new Promise((r) => setTimeout(r, 5000))
+          if (!ok) throw new GraphApiError('boom', 1, null)
+          return { messageId: 'mid-1', recipientId: null }
+        })
+        const first = processSocialComment(db, comment('precio'), NOW)
+        await vi.advanceTimersByTimeAsync(100)
+        const second = processSocialComment(db, comment('info', { commentId: 'c-2' }), NOW)
+        await vi.advanceTimersByTimeAsync(30_000)
+        await Promise.all([first, second])
+        const row = tables.social_comment_moderation.find((r) => r.comment_id === 'c-2')
+        expect(row).toMatchObject(ok ? { dm_status: 'already', hidden: true } : { dm_status: 'failed' })
+        if (!ok) expect(row?.hidden).toBeUndefined()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores our own replies under a comment by username', async () => {
+    const { db, tables } = setup('on')
+    tables.social_channel_configs[0].username = 'sagama'
+    await processSocialComment(db, comment('¡Hola!', { nested: true, commenterName: '@sagama' }), NOW)
+    expect(classifyComment).not.toHaveBeenCalled()
+  })
+
   it('on: if Meta refuses to hide, it is recorded as visible and alerts', async () => {
     says('insulto')
     graph.setCommentHidden.mockRejectedValue(new Error('no permission'))
