@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { ProbarComentario } from '@/components/probar-bot/probar-comentario';
 import { Skeleton } from '@/components/dashboard/skeleton';
 import { cn } from '@/lib/utils';
 
@@ -220,6 +221,9 @@ export function CommentAgent() {
           )}
         </CardContent>
       </Card>
+
+      {/* This line has no "Probar bot" page: the tester lives here. */}
+      {state.can_edit && <ProbarComentario />}
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
