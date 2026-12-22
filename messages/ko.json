@@ -2539,6 +2539,67 @@
     "notificationsBlockedHint": "브라우저에서 알림이 차단되어 있습니다. 사이트 설정에서 알림을 허용해주세요."
   },
   "Agents": {
+    "comments": {
+      "tab": "댓글",
+      "title": "댓글 에이전트",
+      "description": "Facebook과 Instagram의 새 댓글을 24시간 검토합니다. 문의한 사람에게 개인 메시지를 보내고, 댓글을 숨기고, 불만은 커뮤니티 매니저에게 알립니다. 삭제하지는 않습니다.",
+      "mode": {
+        "off": "꺼짐",
+        "observe": "관찰",
+        "on": "켜짐"
+      },
+      "modeHint": {
+        "off": "에이전트가 아무것도 검토하지 않습니다. 댓글은 평소처럼 응답됩니다.",
+        "observe": "에이전트는 할 일을 기록만 하고 숨기지 않습니다. 댓글은 평소처럼 응답됩니다.",
+        "on": "에이전트가 스스로 메시지를 보내고 숨기고 알립니다."
+      },
+      "noCommunityManager": "이 라인에는 커뮤니티 매니저 역할의 사용자가 없어 아무도 불만 알림을 받지 못합니다.",
+      "notReady": "이 라인에서는 아직 사용할 수 없습니다: 데이터베이스에 마이그레이션 105를 적용해야 합니다.",
+      "loadFailed": "댓글을 불러오지 못했습니다.",
+      "retry": "다시 시도",
+      "refresh": "새로고침",
+      "saveFailed": "변경 사항을 저장하지 못했습니다.",
+      "saved": "저장되었습니다",
+      "historyTitle": "기록",
+      "historyDescription": "최근 검토한 댓글 100개입니다. 숨긴 댓글은 작성자와 그 친구에게는 계속 보입니다.",
+      "empty": "아직 검토한 댓글이 없습니다.",
+      "noName": "이름 없음",
+      "noText": "(사진 또는 스티커)",
+      "open": "Facebook에서 보기",
+      "show": "다시 표시",
+      "hide": "숨기기",
+      "nowHidden": "댓글을 숨겼습니다",
+      "nowVisible": "댓글이 다시 표시됩니다",
+      "hidden": "숨김",
+      "visible": "표시됨",
+      "byHand": "직접 변경함",
+      "hideFailed": "숨기지 못함",
+      "wouldHide": "숨길 예정이었음",
+      "wouldHideAndWrite": "메시지를 보내고 숨길 예정이었음",
+      "wouldAlert": "표시한 채 알릴 예정이었음",
+      "wouldKeep": "표시할 예정이었음",
+      "dm": {
+        "sent": "메시지 전송됨",
+        "already": "이미 메시지를 받음",
+        "failed": "메시지를 보내지 못함"
+      },
+      "category": {
+        "insulto": "욕설",
+        "spam": "스팸",
+        "reclamo": "불만",
+        "duda": "의심",
+        "critica": "비판",
+        "consulta": "문의",
+        "elogio": "칭찬",
+        "otro": "기타",
+        "none": "분류되지 않음"
+      },
+      "wordsTitle": "항상 숨기는 단어",
+      "wordsDescription": "이 단어나 문구가 있는 댓글은 숨겨집니다. 대소문자와 악센트는 구분하지 않습니다.",
+      "wordPlaceholder": "단어 또는 문구 입력",
+      "add": "추가",
+      "removeWord": "{word} 제거"
+    },
     "usage": {
       "title": "토큰 사용량",
       "description": "초안 작성과 자동 응답 봇이 사용한 프로바이더 키의 토큰입니다. 횟수만 집계하며 메시지 내용은 저장되지 않습니다.",
