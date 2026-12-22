@@ -59,13 +59,16 @@ describe('decideComment', () => {
     expect(row('reclamo')).toEqual([true, false, 'reclamo', false])
     expect(row('duda')).toEqual([true, true, null, false])
     expect(row('critica')).toEqual([true, true, null, false])
-    expect(row('consulta')).toEqual([true, true, null, false])
+    expect(row('consulta')).toEqual([false, true, null, false])
+    expect(decideComment(sure('consulta'), null).publicReply).toBe(true)
+    expect(decideComment(sure('critica'), null).publicReply).toBe(false)
     expect(row('elogio')).toEqual([false, false, null, true])
     expect(row('otro')).toEqual([false, false, null, true])
   })
   it('a listed word always hides', () => {
     expect(decideComment(sure('elogio'), 'puta')).toMatchObject({ hide: true, dm: false })
     expect(decideComment(sure('duda'), 'estafa')).toMatchObject({ hide: true, dm: true })
+    expect(decideComment(sure('consulta'), 'estafa')).toMatchObject({ hide: true, dm: true, publicReply: false })
     expect(decideComment(null, 'estafa')).toMatchObject({ hide: true, alert: 'sin_ia' })
   })
   it('without a clear answer nothing is hidden: message and alert', () => {
