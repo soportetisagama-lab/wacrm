@@ -5,6 +5,7 @@ import { decrypt, encrypt } from '@/lib/whatsapp/encryption'
 import { fetchPageInfo, resolvePageAccessToken, subscribePageToApp } from '@/lib/social/graph'
 import { META_SOCIAL_CHANNELS, isMetaSocialChannel, type MetaSocialChannel } from '@/lib/channels/types'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
+import { loadModerationSettings } from '@/lib/social/moderation'
 import {
   DEFAULT_COMMENT_PRIVATE_REPLY,
   DEFAULT_COMMENT_PUBLIC_REPLY,
@@ -154,15 +155,18 @@ export async function POST(request: Request) {
 
     // Without this subscription Meta doesn't deliver the page's messages
     // to our webhook (it covers the linked Instagram account too).
-    // With comment auto-replies on, the page's `feed` field goes too.
+    // With comment auto-replies or the comment agent on, the page's
+    // `feed` field goes too.
+    const wantsFeed =
+      comments.enabled || (await loadModerationSettings(ctx.supabase, ctx.accountId)).mode !== 'off'
     let feedWarning: string | null = null
     try {
       const sub = await subscribePageToApp({
         pageId,
         accessToken,
-        comments: comments.enabled && !!body.messenger,
+        comments: wantsFeed && !!body.messenger,
       })
-      if (comments.enabled && body.messenger && !sub.feed) {
+      if (wantsFeed && body.messenger && !sub.feed) {
         feedWarning = `Meta no permitió suscribir los comentarios de la página (feed): ${sub.feedError ?? 'sin detalle'}. Revisa los permisos del token.`
       }
     } catch (err) {

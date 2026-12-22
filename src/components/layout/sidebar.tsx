@@ -153,7 +153,7 @@ const navItems: NavItem[] = [
   { href: '/broadcasts', labelKey: 'broadcasts', icon: Radio, minRole: 'admin' },
   { href: '/automations', labelKey: 'automations', icon: Zap, minRole: 'admin' },
   { href: '/flows', labelKey: 'flows', icon: Workflow, beta: true, minRole: 'admin' },
-  { href: '/agents', labelKey: 'aiAgents', icon: Bot, minRole: 'admin' },
+  { href: '/agents', labelKey: 'aiAgents', icon: Bot, roles: ['owner', 'admin', 'community_manager'] },
 ];
 
 const bottomNavItems: NavItem[] = [

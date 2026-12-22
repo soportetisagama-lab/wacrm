@@ -328,12 +328,12 @@ describe('community_manager', () => {
     expect(COMMUNITY_MANAGER_CHANNELS).not.toContain('whatsapp');
   });
 
-  it('only opens Panel, Bandeja, Contactos and its own Settings', () => {
+  it('only opens Panel, Bandeja, Contactos, Notificaciones, Agentes IA (Comentarios) and its own Settings', () => {
     expect(restrictedRoutesFor('community_manager')).toBe(COMMUNITY_MANAGER_ROUTES);
-    for (const path of ['/dashboard', '/inbox', '/contacts', '/contacts/123', '/settings']) {
+    for (const path of ['/dashboard', '/inbox', '/contacts', '/contacts/123', '/notifications', '/agents', '/settings']) {
       expect(isRouteAllowed(COMMUNITY_MANAGER_ROUTES, path)).toBe(true);
     }
-    for (const path of ['/broadcasts', '/calls', '/notifications', '/messages', '/inboxes']) {
+    for (const path of ['/broadcasts', '/calls', '/flows', '/messages', '/inboxes']) {
       expect(isRouteAllowed(COMMUNITY_MANAGER_ROUTES, path)).toBe(false);
     }
   });
