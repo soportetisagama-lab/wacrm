@@ -27,6 +27,7 @@ import {
   type Classification,
 } from './comment-classify'
 import { setCommentHidden } from './graph'
+import { sendAlertToHub } from './hub-alert'
 import type { SocialCommentEvent } from './parse'
 
 export type ModerationMode = 'off' | 'observe' | 'on'
@@ -233,6 +234,21 @@ export async function communityManagerIds(db: SupabaseClient, accountId: string)
 }
 
 /** In-app notification (PC banner through realtime) + push to the phone. */
+export async function notifyCommentAlert(
+  db: SupabaseClient,
+  accountId: string,
+  userIds: string[],
+  { title, body }: { title: string; body: string },
+): Promise<void> {
+  const { error } = await db
+    .from('notifications')
+    .insert(userIds.map((user_id) => ({ account_id: accountId, user_id, type: 'comment_alert', title, body })))
+  if (error) console.error('[comment-agent] notification not stored:', error.message)
+  await Promise.all(
+    userIds.map((id) => sendPushToUser(id, { title, body, data: { route: '/agents?tab=comments' } })),
+  )
+}
+
 async function alertCommunityManagers(
   db: SupabaseClient,
   accountId: string,
@@ -248,21 +264,15 @@ async function alertCommunityManagers(
   }
   try {
     const userIds = await communityManagerIds(db, accountId)
-    if (userIds.length === 0) {
-      console.warn('[comment-agent] alert without recipient: the account has no Community Manager')
-      return
-    }
     const title = alertTitle(reason, CHANNEL_LABEL[comment.channel])
     const text = (comment.text ?? '').replace(/\s+/g, ' ').trim()
     const quote = text.length > 140 ? `${text.slice(0, 139)}…` : text
     const body = `${comment.commenterName ?? 'Alguien'}: “${quote}”. ${visible ? 'Sigue visible.' : 'Ya se ocultó.'}`
-    const { error } = await db
-      .from('notifications')
-      .insert(userIds.map((user_id) => ({ account_id: accountId, user_id, type: 'comment_alert', title, body })))
-    if (error) console.error('[comment-agent] notification not stored:', error.message)
-    await Promise.all(
-      userIds.map((id) => sendPushToUser(id, { title, body, data: { route: '/agents?tab=comments' } })),
-    )
+    if (userIds.length > 0) {
+      await notifyCommentAlert(db, accountId, userIds, { title, body })
+    } else if (!(await sendAlertToHub({ title, body }))) {
+      console.warn('[comment-agent] alert without recipient: no Community Manager here nor on the hub')
+    }
   } catch (err) {
     console.error('[comment-agent] alert failed:', err)
   }

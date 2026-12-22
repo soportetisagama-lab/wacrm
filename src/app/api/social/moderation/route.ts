@@ -5,7 +5,9 @@ import { canEditSettings, canModerateComments } from '@/lib/auth/roles'
 import { META_SOCIAL_CHANNELS } from '@/lib/channels/types'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { cleanHideWords } from '@/lib/social/comment-classify'
+import { loadCommentInbox } from '@/lib/social/comment-inbox'
 import { subscribePageToApp } from '@/lib/social/graph'
+import { hasSocialHub } from '@/lib/social/hub-alert'
 import { communityManagerIds, loadModerationSettings } from '@/lib/social/moderation'
 import { decrypt } from '@/lib/whatsapp/encryption'
 
@@ -14,35 +16,26 @@ import { decrypt } from '@/lib/whatsapp/encryption'
 // change the settings. The tables have no write policies and only admins
 // can select them, so the role is checked here and the service role used.
 
-const LIMIT = 100
-
 export async function GET() {
   try {
     const ctx = await getCurrentAccount()
     if (!canModerateComments(ctx.role)) throw new ForbiddenError('No tienes acceso a los comentarios.')
     const db = supabaseAdmin()
-    const { data, error } = await db
-      .from('social_comment_moderation')
-      .select(
-        'channel, comment_id, post_id, commenter_name, comment_text, mode, category, matched_word, wants_hide, wants_dm, hidden, hide_error, dm_status, alert_reason, reviewed_at, created_at',
-      )
-      .eq('account_id', ctx.accountId)
-      .order('created_at', { ascending: false })
-      .limit(LIMIT)
-    // Before migration 105.
-    if (error) return NextResponse.json({ ready: false })
-
-    const [settings, managers] = await Promise.all([
+    const [inbox, settings, managers] = await Promise.all([
+      loadCommentInbox(db, ctx.accountId),
       loadModerationSettings(db, ctx.accountId),
       communityManagerIds(db, ctx.accountId),
     ])
+    // Before migration 105.
+    if (!inbox) return NextResponse.json({ ready: false })
     return NextResponse.json({
       ready: true,
       can_edit: canEditSettings(ctx.role),
       mode: settings.mode,
       words: canEditSettings(ctx.role) ? settings.words : [],
-      has_community_manager: managers.length > 0,
-      items: data ?? [],
+      // Somebody gets the alerts: here, or on the hub line.
+      has_community_manager: managers.length > 0 || hasSocialHub(),
+      items: inbox.items,
     })
   } catch (err) {
     return toErrorResponse(err)
