@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
+import { withNumberedOptions } from '@/lib/flows/menu-text'
 import { matchNumberedReply, menuOptions, toSocialMenu } from './interactive'
 
 const BUTTONS: InteractiveMessagePayload = {
@@ -44,6 +45,18 @@ describe('toSocialMenu', () => {
     expect(menu.text).toContain('1. Cocinas — Industriales y de casa')
     expect(menu.text).toContain('3. Mesas de trabajo')
     expect(menu.text).toContain('Responde con el número')
+  })
+
+  it('does not list the options twice when the body already numbers them', () => {
+    const rows = menuOptions(LIST_WITH_DESCRIPTIONS).map((o) => ({
+      reply_id: o.id,
+      title: o.title,
+      next_node_key: 'n',
+    }))
+    const body = withNumberedOptions('Elige una opción', rows)
+    const menu = toSocialMenu({ ...LIST_WITH_DESCRIPTIONS, body })
+    expect(menu).toEqual({ mode: 'numbered', text: body })
+    expect(menu.text.match(/1\. Cocinas/g)).toHaveLength(1)
   })
 
   it('falls back to numbered text when a title is longer than 20 characters', () => {
