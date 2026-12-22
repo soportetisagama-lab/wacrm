@@ -38,6 +38,7 @@ interface Item {
   wants_dm: boolean;
   hidden: boolean;
   hide_error: string | null;
+  alert_reason: string | null;
   dm_status: 'sent' | 'already' | 'failed' | null;
   reviewed_at: string | null;
   created_at: string;
@@ -158,7 +159,8 @@ export function CommentAgent() {
   function outcome(item: Item): string {
     if (item.mode === 'observe' && !item.reviewed_at) {
       if (item.wants_hide) return item.wants_dm ? t('wouldHideAndWrite') : t('wouldHide');
-      return item.wants_dm ? t('wouldAlert') : t('wouldKeep');
+      if (!item.wants_dm) return t('wouldKeep');
+      return item.alert_reason ? t('wouldAlert') : t('wouldAnswer');
     }
     const parts = [item.hidden ? t('hidden') : t('visible')];
     if (item.dm_status) parts.push(t(`dm.${item.dm_status}`));

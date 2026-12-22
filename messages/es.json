@@ -2542,7 +2542,7 @@
     "comments": {
       "tab": "Comentarios",
       "title": "Agente de comentarios",
-      "description": "Revisa los comentarios nuevos de Facebook e Instagram las 24 horas. Escribe por interno a quien consulta, oculta los comentarios y avisa los reclamos al Community Manager. Nunca borra.",
+      "description": "Revisa los comentarios nuevos de Facebook e Instagram las 24 horas. Responde a quien consulta, oculta los comentarios negativos y avisa los reclamos al Community Manager. Nunca borra.",
       "mode": {
         "off": "Apagado",
         "observe": "Observación",
@@ -2578,6 +2578,7 @@
       "wouldHideAndWrite": "Le escribiría por interno y lo ocultaría",
       "wouldAlert": "Lo dejaría visible y avisaría",
       "wouldKeep": "Lo dejaría visible",
+      "wouldAnswer": "Lo dejaría visible y le respondería",
       "dm": {
         "sent": "Mensaje enviado",
         "already": "Ya tenía un mensaje",

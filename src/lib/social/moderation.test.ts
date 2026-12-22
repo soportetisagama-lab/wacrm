@@ -117,10 +117,10 @@ describe('comment agent', () => {
     expect(tables.notifications ?? []).toHaveLength(0)
   })
 
-  it('on: an inquiry gets the private message first and is hidden after', async () => {
-    says('consulta')
+  it('on: a criticism gets the private message first and is hidden after', async () => {
+    says('critica')
     const { db, tables } = setup('on')
-    await processSocialComment(db, comment('¿Tienen planchas?'), NOW)
+    await processSocialComment(db, comment('Está caro'), NOW)
     expect(order).toEqual(['private', 'hide'])
     expect(graph.setCommentHidden).toHaveBeenCalledWith({
       channel: 'messenger',
@@ -131,15 +131,43 @@ describe('comment agent', () => {
     expect(tables.social_comment_moderation[0]).toMatchObject({ hidden: true, dm_status: 'sent', alert_reason: null })
   })
 
-  it('on: the private message goes even with the automatic replies off', async () => {
+  it('on: an inquiry stays visible with the public reply and the private message', async () => {
     says('consulta')
+    for (const repliesOn of [true, false]) {
+      order.length = 0
+      const { db, tables } = setup('on', repliesOn)
+      await processSocialComment(db, comment('¿Tienen planchas?'), NOW)
+      expect(order).toEqual(['public', 'private'])
+      expect(tables.social_comment_moderation[0]).toMatchObject({ wants_hide: false, dm_status: 'sent', alert_reason: null })
+      expect(tables.social_comment_moderation[0].hidden).toBeUndefined()
+    }
+  })
+
+  it('on: an inquiry under another comment only gets the private message', async () => {
+    says('consulta')
+    const { db } = setup('on')
+    await processSocialComment(db, comment('¿precio?', { nested: true }), NOW)
+    expect(order).toEqual(['private'])
+  })
+
+  it('on: an inquiry whose message fails stays visible and alerts', async () => {
+    says('consulta')
+    graph.sendPrivateReply.mockRejectedValue(new GraphApiError('boom', 1, null))
+    const { db, tables } = setup('on')
+    await processSocialComment(db, comment('¿precio?'), NOW)
+    expect(order).toEqual(['public'])
+    expect(tables.notifications).toHaveLength(1)
+  })
+
+  it('on: the private message goes even with the automatic replies off', async () => {
+    says('critica')
     const { db } = setup('on', false)
     await processSocialComment(db, comment('precio'), NOW)
     expect(order).toEqual(['private', 'hide'])
   })
 
   it('on: if the message cannot be sent the comment stays visible and alerts', async () => {
-    says('consulta')
+    says('critica')
     graph.sendPrivateReply.mockRejectedValue(new GraphApiError('boom', 1, null))
     const { db, tables } = setup('on')
     await processSocialComment(db, comment('precio'), NOW)
@@ -149,7 +177,7 @@ describe('comment agent', () => {
   })
 
   it('on: a comment that already has its private reply counts as reached', async () => {
-    says('consulta')
+    says('critica')
     graph.sendPrivateReply.mockRejectedValue(new GraphApiError('(#10900) Activity already replied to', 10900, null))
     const { db, tables } = setup('on')
     await processSocialComment(db, comment('precio'), NOW)
@@ -157,7 +185,7 @@ describe('comment agent', () => {
   })
 
   it('on: a second comment of the same person is hidden without a second message', async () => {
-    says('consulta')
+    says('critica')
     const { db, tables } = setup('on')
     await processSocialComment(db, comment('precio'), NOW)
     await processSocialComment(db, comment('¿y medidas?', { commentId: 'c-2' }), NOW + 1000)
@@ -236,7 +264,7 @@ describe('comment agent', () => {
     vi.useFakeTimers()
     try {
       for (const ok of [true, false]) {
-        says('consulta')
+        says('critica')
         const { db, tables } = setup('on')
         graph.sendPrivateReply.mockImplementationOnce(async () => {
           await new Promise((r) => setTimeout(r, 5000))
