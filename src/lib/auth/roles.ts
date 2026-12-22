@@ -205,6 +205,8 @@ export const COMMUNITY_MANAGER_ROUTES: readonly string[] = [
   '/notifications',
   // Only the "Comentarios" tab (canModerateComments).
   '/agents',
+  // Comments of every line (canModerateComments).
+  '/redes',
   '/settings',
 ];
 

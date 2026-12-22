@@ -37,6 +37,7 @@
     "automations": "Automations",
     "flows": "Flows",
     "aiAgents": "AI Agents",
+    "redes": "Social",
     "probarBot": "Test bot",
     "switchAccount": "Switch account",
     "settings": "Settings",
@@ -103,6 +104,7 @@
     "fullscreenExit": "Exit fullscreen",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
+    "redes": "Social",
     "linePhone": "Phone number",
     "switchAccount": "Switch account"
   },
@@ -2872,5 +2874,28 @@
     "loadError": "Could not load the data.",
     "empty": "No marked leads in this range.",
     "noAccess": "You don't have access to this report."
+  },
+  "Redes": {
+    "title": "Social",
+    "subtitle": "Facebook and Instagram comments from every line",
+    "noAccess": "You don't have access to this page.",
+    "line": "Line",
+    "allLines": "All",
+    "show": "Show",
+    "view": {
+      "all": "All",
+      "complaints": "Complaints and alerts",
+      "hidden": "Hidden"
+    },
+    "linesDown": "Could not read: {lines}. The other lines are shown.",
+    "notConnected": "This line has no Facebook or Instagram connected yet.",
+    "agentOff": "The comment agent is off on this line: new comments don't arrive here.",
+    "empty": "No comments to show.",
+    "answered": "Answered",
+    "reply": "Reply",
+    "replyPlaceholder": "Write the reply",
+    "replyHint": "Published under the comment, as {line}.",
+    "send": "Publish reply",
+    "replied": "Reply published"
   }
 }

@@ -37,6 +37,7 @@
     "automations": "자동화",
     "flows": "플로우",
     "aiAgents": "AI 에이전트",
+    "redes": "소셜",
     "probarBot": "봇 테스트",
     "switchAccount": "계정 전환",
     "settings": "설정",
@@ -103,6 +104,7 @@
     "fullscreenExit": "전체 화면 종료",
     "collapseSidebar": "사이드바 접기",
     "expandSidebar": "사이드바 펼치기",
+    "redes": "소셜",
     "linePhone": "휴대폰 번호",
     "switchAccount": "계정 전환"
   },
@@ -2872,5 +2874,28 @@
     "loadError": "Could not load the data.",
     "empty": "No marked leads in this range.",
     "noAccess": "You don't have access to this report."
+  },
+  "Redes": {
+    "title": "소셜",
+    "subtitle": "모든 라인의 Facebook 및 Instagram 댓글",
+    "noAccess": "이 페이지에 접근할 수 없습니다.",
+    "line": "라인",
+    "allLines": "전체",
+    "show": "보기",
+    "view": {
+      "all": "전체",
+      "complaints": "불만 및 알림",
+      "hidden": "숨김"
+    },
+    "linesDown": "읽을 수 없음: {lines}. 다른 라인은 표시됩니다.",
+    "notConnected": "이 라인에는 아직 Facebook이나 Instagram이 연결되지 않았습니다.",
+    "agentOff": "이 라인의 댓글 에이전트가 꺼져 있어 새 댓글이 표시되지 않습니다.",
+    "empty": "표시할 댓글이 없습니다.",
+    "answered": "답변함",
+    "reply": "답글",
+    "replyPlaceholder": "답글을 입력하세요",
+    "replyHint": "{line} 이름으로 댓글 아래에 게시됩니다.",
+    "send": "답글 게시",
+    "replied": "답글이 게시되었습니다"
   }
 }

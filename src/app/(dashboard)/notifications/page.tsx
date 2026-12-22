@@ -188,7 +188,7 @@ export default function NotificationsPage() {
       if (n.conversation_id) {
         router.push(`/inbox?c=${n.conversation_id}`);
       } else if (n.type === "comment_alert") {
-        router.push("/agents?tab=comments");
+        router.push("/redes");
       }
     },
     [markRead, router],

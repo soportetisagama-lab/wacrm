@@ -154,6 +154,7 @@ const navItems: NavItem[] = [
   { href: '/broadcasts', labelKey: 'broadcasts', icon: Radio, minRole: 'admin' },
   { href: '/automations', labelKey: 'automations', icon: Zap, minRole: 'admin' },
   { href: '/flows', labelKey: 'flows', icon: Workflow, beta: true, minRole: 'admin' },
+  { href: '/redes', labelKey: 'redes', icon: MessagesSquare, roles: ['owner', 'admin', 'community_manager'] },
   { href: '/agents', labelKey: 'aiAgents', icon: Bot, roles: ['owner', 'admin', 'community_manager'] },
   { href: '/probar-bot', labelKey: 'probarBot', icon: FlaskConical, minRole: 'admin' },
 ];

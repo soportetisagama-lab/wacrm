@@ -37,6 +37,7 @@
     "automations": "Automatizaciones",
     "flows": "Flujos",
     "aiAgents": "Agentes IA",
+    "redes": "Redes",
     "probarBot": "Probar bot",
     "switchAccount": "Cambiar cuenta",
     "settings": "Configuración",
@@ -103,6 +104,7 @@
     "fullscreenExit": "Salir de pantalla completa",
     "collapseSidebar": "Colapsar menú",
     "expandSidebar": "Expandir menú",
+    "redes": "Redes",
     "linePhone": "Número de celular",
     "switchAccount": "Cambiar cuenta"
   },
@@ -2872,5 +2874,28 @@
     "loadError": "No se pudieron cargar los datos.",
     "empty": "No hay marcaciones en este rango.",
     "noAccess": "No tienes acceso a este reporte."
+  },
+  "Redes": {
+    "title": "Redes",
+    "subtitle": "Comentarios de Facebook e Instagram de todas las líneas",
+    "noAccess": "No tienes acceso a esta página.",
+    "line": "Línea",
+    "allLines": "Todas",
+    "show": "Ver",
+    "view": {
+      "all": "Todos",
+      "complaints": "Reclamos y avisos",
+      "hidden": "Ocultos"
+    },
+    "linesDown": "No se pudo leer: {lines}. Se muestran las demás líneas.",
+    "notConnected": "Esta línea aún no tiene Facebook ni Instagram conectados.",
+    "agentOff": "El agente de comentarios está apagado en esta línea: no llegan comentarios nuevos aquí.",
+    "empty": "No hay comentarios para mostrar.",
+    "answered": "Respondido",
+    "reply": "Responder",
+    "replyPlaceholder": "Escribe la respuesta",
+    "replyHint": "Se publica debajo del comentario, a nombre de {line}.",
+    "send": "Publicar respuesta",
+    "replied": "Respuesta publicada"
   }
 }

@@ -245,7 +245,7 @@ export async function notifyCommentAlert(
     .insert(userIds.map((user_id) => ({ account_id: accountId, user_id, type: 'comment_alert', title, body })))
   if (error) console.error('[comment-agent] notification not stored:', error.message)
   await Promise.all(
-    userIds.map((id) => sendPushToUser(id, { title, body, data: { route: '/agents?tab=comments' } })),
+    userIds.map((id) => sendPushToUser(id, { title, body, data: { route: '/redes' } })),
   )
 }
 
