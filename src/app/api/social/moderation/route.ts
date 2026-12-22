@@ -40,7 +40,7 @@ export async function GET() {
       ready: true,
       can_edit: canEditSettings(ctx.role),
       mode: settings.mode,
-      words: settings.words,
+      words: canEditSettings(ctx.role) ? settings.words : [],
       has_community_manager: managers.length > 0,
       items: data ?? [],
     })
