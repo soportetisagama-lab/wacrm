@@ -105,7 +105,9 @@ async function recordPrivateReply(
   stamp: string,
 ): Promise<void> {
   try {
-    const contactOutcome = await findOrCreateSocialContact(db, config, comment.channel, recipientId)
+    const contactOutcome = await findOrCreateSocialContact(db, config, comment.channel, recipientId, {
+      name: comment.commenterName,
+    })
     if (!contactOutcome) return
     const contactId = contactOutcome.contact.id as string
     const convResult = await findOrCreateSocialConversation(db, config, contactId, comment.channel)
@@ -115,6 +117,18 @@ async function recordPrivateReply(
       assigned_agent_id?: string | null
       ai_handoff_summary?: string | null
     }
+
+    // Shown in the inbox's right panel (migration 104; harmless before it).
+    const { error: linkErr } = await db
+      .from('social_comment_replies')
+      .update({
+        conversation_id: conversation.id,
+        comment_text: comment.text,
+        commenter_name: comment.commenterName,
+      })
+      .eq('channel', comment.channel)
+      .eq('comment_id', comment.commentId)
+    if (linkErr) console.warn('[social-webhook] comment context not stored:', linkErr.message)
 
     const { error: msgErr } = await db.from('messages').insert({
       conversation_id: conversation.id,

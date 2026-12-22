@@ -23,6 +23,12 @@ export async function findOrCreateSocialContact(
   config: Pick<SocialConfigRow, 'account_id' | 'user_id' | 'access_token'>,
   channel: SocialChannel,
   senderId: string,
+  /**
+   * The person commented but never wrote: Meta refuses their profile
+   * until they do, so the name comes from the comment and the attempt
+   * isn't counted — their first message fetches the photo.
+   */
+  fromComment?: { name: string | null },
 ): Promise<{ contact: Row; wasCreated: boolean } | null> {
   const lookup = () =>
     db
@@ -72,13 +78,13 @@ export async function findOrCreateSocialContact(
     const needsName = existing.name === placeholderName
     const needsAvatar = !isStoredSocialAvatar(existing.avatar_url)
     if (!needsName && !needsAvatar) return { contact: existing, wasCreated: false }
-    if (!isMetaSocialChannel(channel) || !shouldRetryProfile(`${channel}:${senderId}`)) {
+    if (!isMetaSocialChannel(channel) || (!fromComment && !shouldRetryProfile(`${channel}:${senderId}`))) {
       return { contact: existing, wasCreated: false }
     }
     const fresh = await loadProfile()
     if (needsAvatar) syncAvatar(existing.id, fresh?.avatarUrl)
     const freshName =
-      fresh?.name || (fresh?.username ? `@${fresh.username}` : null) || null
+      fresh?.name || (fresh?.username ? `@${fresh.username}` : null) || fromComment?.name || null
     const patch: Record<string, string> = {}
     if (needsName && freshName) patch.name = freshName
     if (needsName && fresh?.username && !existing.channel_username) {
@@ -95,9 +101,12 @@ export async function findOrCreateSocialContact(
   }
 
   const profile = await loadProfile()
-  if (isMetaSocialChannel(channel)) shouldRetryProfile(`${channel}:${senderId}`)
+  if (isMetaSocialChannel(channel) && !fromComment) shouldRetryProfile(`${channel}:${senderId}`)
   const name =
-    profile?.name || (profile?.username ? `@${profile.username}` : null) || placeholderName
+    profile?.name ||
+    (profile?.username ? `@${profile.username}` : null) ||
+    fromComment?.name ||
+    placeholderName
 
   const { data: created, error } = await db
     .from('contacts')

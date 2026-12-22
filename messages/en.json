@@ -656,6 +656,10 @@
       "adId": "Ad ID",
       "collapseAd": "Collapse ad",
       "expandAd": "Expand ad",
+      "commentSource": "Customer comment",
+      "commentUnavailable": "The comment could not be read.",
+      "commentPost": "Post",
+      "viewPost": "View post",
       "noPhoneNumber": "No phone number"
     },
     "aiBanner": {
