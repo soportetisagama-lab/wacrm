@@ -2543,7 +2543,7 @@
     "comments": {
       "tab": "Comments",
       "title": "Comment agent",
-      "description": "Reviews new Facebook and Instagram comments around the clock. It messages people who ask, hides the comments and alerts the Community Manager about complaints. It never deletes.",
+      "description": "Reviews new Facebook and Instagram comments around the clock. It answers people who ask, hides negative comments and alerts the Community Manager about complaints. It never deletes.",
       "mode": {
         "off": "Off",
         "observe": "Observe",
@@ -2579,6 +2579,7 @@
       "wouldHideAndWrite": "Would message them and hide it",
       "wouldAlert": "Would keep it visible and alert",
       "wouldKeep": "Would keep it visible",
+      "wouldAnswer": "Would keep it visible and answer",
       "dm": {
         "sent": "Message sent",
         "already": "Already messaged",

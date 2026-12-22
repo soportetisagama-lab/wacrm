@@ -55,8 +55,8 @@ export async function loadModerationSettings(db: SupabaseClient, accountId: stri
 export type ReachResult = 'sent' | 'already' | 'failed'
 
 export interface ModerationDeps {
-  /** Private message only. */
-  reachPrivately: () => Promise<ReachResult>
+  /** Private message, with the public reply under the comment if asked. */
+  reachPrivately: (opts: { publicReply: boolean }) => Promise<ReachResult>
   /** The normal automatic reply (public + private), if it's switched on. */
   answerAsToday: () => Promise<void>
 }
@@ -155,12 +155,12 @@ export async function moderateComment(
     let hide = decision.hide
     if (decision.asToday) await deps.answerAsToday()
     if (decision.dm) {
-      const reached = await deps.reachPrivately()
+      const reached = await deps.reachPrivately({ publicReply: decision.publicReply })
       record.dm_status = reached
       if (reached === 'failed') {
         // Not reached: stays visible so somebody can answer it, unless a
         // listed word always hides it. Either way the alert says so.
-        hide = word !== null
+        hide = decision.hide && word !== null
         alert = 'mensaje'
       }
     }

@@ -2543,7 +2543,7 @@
     "comments": {
       "tab": "댓글",
       "title": "댓글 에이전트",
-      "description": "Facebook과 Instagram의 새 댓글을 24시간 검토합니다. 문의한 사람에게 개인 메시지를 보내고, 댓글을 숨기고, 불만은 커뮤니티 매니저에게 알립니다. 삭제하지는 않습니다.",
+      "description": "Facebook과 Instagram의 새 댓글을 24시간 검토합니다. 문의한 사람에게 답하고, 부정적인 댓글을 숨기고, 불만은 커뮤니티 매니저에게 알립니다. 삭제하지는 않습니다.",
       "mode": {
         "off": "꺼짐",
         "observe": "관찰",
@@ -2579,6 +2579,7 @@
       "wouldHideAndWrite": "메시지를 보내고 숨길 예정이었음",
       "wouldAlert": "표시한 채 알릴 예정이었음",
       "wouldKeep": "표시할 예정이었음",
+      "wouldAnswer": "표시한 채 답할 예정이었음",
       "dm": {
         "sent": "메시지 전송됨",
         "already": "이미 메시지를 받음",
