@@ -52,6 +52,7 @@ export interface CommentReplyConfig {
   user_id: string
   channel: 'instagram' | 'messenger'
   page_id: string
+  username?: string | null
   access_token: string
   enabled: boolean
   comment_replies_enabled?: boolean | null
@@ -197,6 +198,9 @@ export async function processSocialComment(
   }
   const config = cfgData as CommentReplyConfig | null
   if (!config || !config.enabled) return 'disabled'
+  // Our own replies under a comment, in case Instagram sends them with an
+  // author id other than the account's.
+  if (comment.nested && config.username && comment.commenterName === `@${config.username}`) return 'disabled'
 
   // Edits and replies under another comment are never auto-answered.
   const repliesOn = config.comment_replies_enabled === true && !comment.nested && !comment.edited
@@ -223,29 +227,41 @@ export async function processSocialComment(
 
 const ALREADY_REPLIED_RE = /code=10900|already replied|ya tiene una respuesta/i
 
-/** Did the private message reach the person, now or on an earlier comment? */
+/** An earlier message still on its way: longer than Meta's own timeout. */
+const IN_FLIGHT_POLL_MS = 2_000
+const IN_FLIGHT_POLLS = 12
+
+/**
+ * Did the private message reach the person, now or on an earlier comment?
+ * `private_sent_at` alone is only a reservation: Meta's message id is the
+ * proof. While there is just a reservation, wait for how it ends.
+ */
 async function reachResult(
   db: SupabaseClient,
   comment: SocialCommentEvent,
   outcome: CommentOutcome,
 ): Promise<ReachResult> {
   if (typeof outcome === 'object' && outcome.private === 'sent') return 'sent'
-  // Skipped (one private message per person and post) or already claimed; or refused
-  // because the comment already has its private reply (error 10900).
-  let query = db
-    .from('social_comment_replies')
-    .select('comment_id, private_sent_at, private_error')
-    .eq('channel', comment.channel)
-    .eq('commenter_id', comment.commenterId)
-  query = comment.postId ? query.eq('post_id', comment.postId) : query.is('post_id', null)
-  const { data } = await query
-  const rows = (data ?? []) as { comment_id: string; private_sent_at: string | null; private_error: string | null }[]
-  const reached = rows.some(
-    (r) =>
-      r.private_sent_at ||
-      (r.comment_id === comment.commentId && ALREADY_REPLIED_RE.test(r.private_error ?? '')),
-  )
-  return reached ? 'already' : 'failed'
+  // Skipped (one private message per person and post) or already claimed; or
+  // refused because the comment already has its private reply (error 10900).
+  for (let poll = 0; ; poll += 1) {
+    let query = db
+      .from('social_comment_replies')
+      .select('comment_id, private_sent_at, private_message_id, private_error')
+      .eq('channel', comment.channel)
+      .eq('commenter_id', comment.commenterId)
+    query = comment.postId ? query.eq('post_id', comment.postId) : query.is('post_id', null)
+    const { data } = await query
+    const rows = (data ?? []) as {
+      comment_id: string
+      private_sent_at: string | null
+      private_message_id: string | null
+      private_error: string | null
+    }[]
+    if (rows.some((r) => r.private_message_id || ALREADY_REPLIED_RE.test(r.private_error ?? ''))) return 'already'
+    if (poll >= IN_FLIGHT_POLLS || !rows.some((r) => r.private_sent_at)) return 'failed'
+    await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_POLL_MS))
+  }
 }
 
 /** Steps 2–4: claim, limits and the replies themselves. */
