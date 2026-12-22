@@ -10,6 +10,8 @@ import { getLineTransferConfig, type LineTransferTarget } from '@/lib/line-trans
 export const SOCIAL_HUB_LINE = 'inox'
 
 const TIMEOUT_MS = 10_000
+/** The hub restarts for a moment on every deploy: one more try. */
+const RETRY_AFTER_MS = 20_000
 
 function hub(): { from: string; target: LineTransferTarget } | null {
   const config = getLineTransferConfig()
@@ -23,9 +25,22 @@ export function hasSocialHub(): boolean {
 }
 
 /** True when the hub accepted it. Never throws. */
-export async function sendAlertToHub(alert: { title: string; body: string }): Promise<boolean> {
+export async function sendAlertToHub(
+  alert: { title: string; body: string },
+  retryAfterMs = RETRY_AFTER_MS,
+): Promise<boolean> {
   const h = hub()
   if (!h) return false
+  const first = await post(h, alert)
+  if (first !== 'down') return first === 'ok'
+  await new Promise((resolve) => setTimeout(resolve, retryAfterMs))
+  return (await post(h, alert)) === 'ok'
+}
+
+async function post(
+  h: { from: string; target: LineTransferTarget },
+  alert: { title: string; body: string },
+): Promise<'ok' | 'refused' | 'down'> {
   try {
     const res = await fetch(`${h.target.url.replace(/\/$/, '')}/api/v1/social/alerts`, {
       method: 'POST',
@@ -35,9 +50,9 @@ export async function sendAlertToHub(alert: { title: string; body: string }): Pr
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (!res.ok) console.error(`[comment-agent] the hub refused an alert: ${res.status}`)
-    return res.ok
+    return res.ok ? 'ok' : res.status >= 500 ? 'down' : 'refused'
   } catch (err) {
     console.error('[comment-agent] alert not sent to the hub:', err instanceof Error ? err.message : err)
-    return false
+    return 'down'
   }
 }

@@ -10,11 +10,17 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMetaSocialChannel, META_SOCIAL_CHANNELS, type MetaSocialChannel } from '@/lib/channels/types'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { decrypt } from '@/lib/whatsapp/encryption'
-import { replyToComment } from './graph'
+import { GraphApiError, replyToComment } from './graph'
 import { applyHidden, loadModerationSettings, type ModerationMode } from './moderation'
 
 export const COMMENT_LIST_LIMIT = 100
 export const MANUAL_REPLY_MAX_LENGTH = 900
+
+/**
+ * Author of a reply row created by a manual answer: the review doesn't
+ * keep the person's id. answerComment (./comments) recognizes it.
+ */
+export const manualCommenterId = (commentId: string) => `manual:${commentId}`
 
 export interface ReviewedComment {
   channel: MetaSocialChannel
@@ -164,6 +170,14 @@ export async function runCommentAction(
       accessToken: decrypt(config.access_token),
     })
   } catch (err) {
+    // No error code from Meta (time out, network): it may be published.
+    if (err instanceof GraphApiError && err.code === null) {
+      return {
+        ok: false,
+        status: 504,
+        error: 'Meta no confirmó la respuesta. Revisa el comentario en la publicación antes de volver a enviarla.',
+      }
+    }
     return {
       ok: false,
       status: 502,
@@ -177,8 +191,7 @@ export async function runCommentAction(
     comment_id: input.commentId,
     account_id: accountId,
     post_id: row.post_id,
-    // The author's id isn't kept in the review; this never matches anyone.
-    commenter_id: `manual:${input.commentId}`,
+    commenter_id: manualCommenterId(input.commentId),
     ...sent,
   })
   if (insertError) {
