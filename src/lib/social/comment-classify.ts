@@ -94,6 +94,8 @@ export interface CommentDecision {
   hide: boolean
   /** Write to the person in private first; hide only once that is done. */
   dm: boolean
+  /** Also reply in public, under the comment (it stays visible). */
+  publicReply: boolean
   alert: AlertReason | null
   /** Leave it to the normal automatic reply (public + private). */
   asToday: boolean
@@ -103,13 +105,20 @@ export interface CommentDecision {
  * The table Jimmy approved (2026-12-22):
  *   insulto, spam             → hide
  *   reclamo                   → hide + alert
- *   duda, critica, consulta   → private message, then hide
+ *   duda, critica             → private message, then hide
+ *   consulta                  → visible, public reply + private message
  *   elogio, otro              → visible, answered as before
  * A listed word always hides. No AI answer or a doubtful one never hides
  * by itself: it stays visible, gets the private message and an alert.
  */
 export function decideComment(classification: Classification, matchedWord: string | null): CommentDecision {
-  const base: CommentDecision = { hide: false, dm: false, alert: null, asToday: false }
+  const base: CommentDecision = {
+    hide: false,
+    dm: false,
+    publicReply: false,
+    alert: null,
+    asToday: false,
+  }
   if (!classification) {
     return matchedWord ? { ...base, hide: true, alert: 'sin_ia' } : { ...base, dm: true, alert: 'sin_ia' }
   }
@@ -123,8 +132,9 @@ export function decideComment(classification: Classification, matchedWord: strin
       return { ...base, hide: true, alert: 'reclamo' }
     case 'duda':
     case 'critica':
-    case 'consulta':
       return { ...base, hide: true, dm: true }
+    case 'consulta':
+      return matchedWord ? { ...base, hide: true, dm: true } : { ...base, dm: true, publicReply: true }
     case 'elogio':
     case 'otro':
       return matchedWord ? { ...base, hide: true } : { ...base, asToday: true }
