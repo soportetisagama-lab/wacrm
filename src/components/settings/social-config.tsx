@@ -198,6 +198,9 @@ export function SocialConfig() {
   }
 
   const connected = [status?.messenger, status?.instagram].filter(Boolean) as ChannelView[];
+  // Only for registering this line's own webhook in Meta. A connected line
+  // without it gets its events through the Inox hub (lib/social/forward.ts).
+  const needsVerifyToken = !status?.env.verify_token_set && connected.length === 0;
 
   return (
     <div className="space-y-6">
@@ -211,13 +214,13 @@ export function SocialConfig() {
         </Alert>
       )}
 
-      {status && (!status.env.verify_token_set || !status.env.app_secret_set) && (
+      {status && (needsVerifyToken || !status.env.app_secret_set) && (
         <Alert>
           <AlertTriangle className="h-4 w-4" />
           <AlertTitle>{t('envMissingTitle')}</AlertTitle>
           <AlertDescription>
             {t('envMissingDesc')}
-            {!status.env.verify_token_set && <code className="ml-1">META_SOCIAL_VERIFY_TOKEN</code>}
+            {needsVerifyToken && <code className="ml-1">META_SOCIAL_VERIFY_TOKEN</code>}
             {!status.env.app_secret_set && <code className="ml-1">META_SOCIAL_APP_SECRET</code>}
           </AlertDescription>
         </Alert>
