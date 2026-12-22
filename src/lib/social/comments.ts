@@ -216,8 +216,9 @@ export async function processSocialComment(
   if (settings && settings.mode !== 'off') {
     await moderateComment(db, config, comment, settings, {
       answerAsToday,
-      reachPrivately: async () => {
-        outcome = await answerComment(db, config, comment, now, { privateOnly: true })
+      reachPrivately: async ({ publicReply }) => {
+        const privateOnly = !publicReply || !!comment.nested || !!comment.edited
+        outcome = await answerComment(db, config, comment, now, { privateOnly })
         return reachResult(db, comment, outcome)
       },
     })
