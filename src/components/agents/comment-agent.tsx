@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/dashboard/skeleton';
 import { cn } from '@/lib/utils';
+import { commentOutcome } from './comment-outcome';
 
 const MODES = ['off', 'observe', 'on'] as const;
 type Mode = (typeof MODES)[number];
@@ -129,7 +130,11 @@ export function CommentAgent() {
       const res = await fetch('/api/social/moderation/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel: item.channel, comment_id: item.comment_id, hidden }),
+        body: JSON.stringify({
+          action: hidden ? 'hide' : 'show',
+          channel: item.channel,
+          comment_id: item.comment_id,
+        }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -154,19 +159,6 @@ export function CommentAgent() {
     } finally {
       setBusy(null);
     }
-  }
-
-  function outcome(item: Item): string {
-    if (item.mode === 'observe' && !item.reviewed_at) {
-      if (item.wants_hide) return item.wants_dm ? t('wouldHideAndWrite') : t('wouldHide');
-      if (!item.wants_dm) return t('wouldKeep');
-      return item.alert_reason ? t('wouldAlert') : t('wouldAnswer');
-    }
-    const parts = [item.hidden ? t('hidden') : t('visible')];
-    if (item.dm_status) parts.push(t(`dm.${item.dm_status}`));
-    if (item.hide_error) parts.push(t('hideFailed'));
-    if (item.reviewed_at) parts.push(t('byHand'));
-    return parts.join(' · ');
   }
 
   if (failed && !state) {
@@ -256,7 +248,7 @@ export function CommentAgent() {
                       <p className="mt-1 text-sm break-words text-foreground">
                         {item.comment_text ? `“${item.comment_text}”` : t('noText')}
                       </p>
-                      <p className="mt-1 text-xs text-muted-foreground">{outcome(item)}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{commentOutcome(item, t)}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       {item.channel === 'messenger' && (
