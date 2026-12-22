@@ -84,6 +84,13 @@ export function toSocialMenu(
     }
   }
 
+  // Flow menus already write the numbered options under the body (see
+  // lib/flows/menu-text): listing them again would repeat the menu.
+  const listed = options.map((o, i) => `${i + 1}. ${o.title}`).join('\n')
+  if (options.length > 0 && payload.body.trimEnd().endsWith(listed.trimEnd())) {
+    return { mode: 'numbered', text: joinParts([payload.header, payload.body, payload.footer]) }
+  }
+
   const lines = options.map((o, i) =>
     o.description ? `${i + 1}. ${o.title} — ${o.description}` : `${i + 1}. ${o.title}`,
   )
