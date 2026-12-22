@@ -41,6 +41,14 @@ describe('probar comentario', () => {
     expect(body.mensaje_interno).toBeTruthy()
   })
 
+  it('muestra los textos de la campaña que corresponde', async () => {
+    tables.social_comment_campaigns = [
+      { account_id: 'a-1', keywords: ['navidad'], public_text: 'pub', private_text: 'priv', enabled: true },
+    ]
+    classifyComment.mockResolvedValue({ category: 'consulta', sure: true })
+    expect((await ask('navidad')).body).toMatchObject({ respuesta_publica: 'pub', mensaje_interno: 'priv' })
+  })
+
   it('un reclamo se oculta y avisa, sin escribirle', async () => {
     classifyComment.mockResolvedValue({ category: 'reclamo', sure: true })
     expect((await ask('Estafa, no me entregaron')).body).toMatchObject({

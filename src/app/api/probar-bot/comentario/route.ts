@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { META_SOCIAL_CHANNELS } from '@/lib/channels/types'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
+import { findCampaign } from '@/lib/social/comment-campaigns'
 import { classifyComment, decideComment, matchHideWord } from '@/lib/social/comment-classify'
 import { commentReplyTexts, type CommentReplyConfig } from '@/lib/social/comments'
 import { loadModerationSettings } from '@/lib/social/moderation'
@@ -23,9 +24,10 @@ export async function POST(request: Request) {
     if (!text) return NextResponse.json({ error: 'Escribe un comentario.' }, { status: 400 })
 
     const db = supabaseAdmin()
-    const [settings, classification, { data }] = await Promise.all([
+    const [settings, classification, campaign, { data }] = await Promise.all([
       loadModerationSettings(db, accountId),
       classifyComment(db, accountId, text),
+      findCampaign(db, accountId, text, Date.now()),
       db
         .from('social_channel_configs')
         .select('*')
@@ -36,7 +38,9 @@ export async function POST(request: Request) {
     const config = configs.find((c) => c.channel === 'messenger') ?? configs[0]
     const word = matchHideWord(text, settings.words)
     const decision = decideComment(classification, word)
-    const { publicText, privateText } = commentReplyTexts(config ?? {})
+    const { publicText, privateText } = campaign
+      ? { publicText: campaign.public_text, privateText: campaign.private_text }
+      : commentReplyTexts(config ?? {})
     // Elogios y otros: solo se contestan con las respuestas automáticas encendidas.
     const comoHoy = decision.asToday && config?.comment_replies_enabled === true
 

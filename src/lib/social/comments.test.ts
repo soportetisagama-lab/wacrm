@@ -97,6 +97,34 @@ describe('processSocialComment', () => {
     expect(row.private_sent_at).toBeTruthy()
   })
 
+  it('uses the texts of the running campaign whose word is in the comment', async () => {
+    const campaign = {
+      account_id: 'acct-1',
+      name: 'Navidad',
+      keywords: ['navidad'],
+      public_text: 'Felices fiestas',
+      private_text: 'Esta Navidad renueva tu negocio',
+      starts_on: null,
+      ends_on: null,
+      enabled: true,
+    }
+    const { db, tables } = fakeDb({
+      social_channel_configs: [cfg()],
+      social_comment_campaigns: [campaign, { ...campaign, account_id: 'acct-2', public_text: 'De otra cuenta' }],
+    })
+    await processSocialComment(db, comment({ text: 'NAVIDAD!!' }), NOW)
+    expect(replyToComment).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Felices fiestas' }))
+    expect(sendPrivateReply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: 'Esta Navidad renueva tu negocio' }),
+    )
+    expect(tables.messages[0].content_text).toBe('Esta Navidad renueva tu negocio')
+
+    await processSocialComment(db, comment({ commentId: 'c-2', commenterId: 'USER-10', text: 'info' }), NOW)
+    expect(replyToComment).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: DEFAULT_COMMENT_PUBLIC_REPLY }),
+    )
+  })
+
   it('creates the commenter contact by the PSID Meta returned', async () => {
     const { db, tables } = fakeDb({ social_channel_configs: [cfg()] })
     await processSocialComment(db, comment(), NOW)
