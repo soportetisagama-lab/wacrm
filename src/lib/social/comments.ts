@@ -26,6 +26,7 @@ import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { hasPrice } from '@/lib/ai/learning/guards'
 import { awaitingPhoneSummary, loadContactPhoneState } from '@/lib/ai/awaiting-phone'
 import { CHANNEL_LABEL } from '@/lib/channels/types'
+import { manualCommenterId } from './comment-inbox'
 import { GraphApiError, replyToComment, sendPrivateReply } from './graph'
 import { loadModerationSettings, moderateComment, type ReachResult } from './moderation'
 import { parseSocialComments, type SocialCommentEvent } from './parse'
@@ -284,8 +285,19 @@ async function answerComment(
   if (claimError) {
     if (!isUniqueViolation(claimError)) {
       console.error(`[social-webhook] comment claim failed — ${comment.commentId} skipped:`, claimError.message)
+      return 'duplicate'
     }
-    return 'duplicate'
+    // Somebody already answered it in public by hand: take that row over,
+    // so the person still gets the private message (never a second reply).
+    const { data: taken } = await db
+      .from('social_comment_replies')
+      .update({ commenter_id: comment.commenterId })
+      .eq('channel', comment.channel)
+      .eq('comment_id', comment.commentId)
+      .eq('commenter_id', manualCommenterId(comment.commentId))
+      .select('comment_id')
+    if (!taken || taken.length === 0) return 'duplicate'
+    opts = { ...opts, privateOnly: true }
   }
 
   // 3. Limits per person and post (other comments of the same person).
