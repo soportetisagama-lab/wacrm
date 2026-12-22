@@ -4,11 +4,11 @@ import { ForbiddenError, getCurrentAccount, toErrorResponse } from '@/lib/auth/a
 import { canModerateComments } from '@/lib/auth/roles'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { parseCommentAction } from '@/lib/social/comment-inbox'
-import { loadHub, runHubAction } from '@/lib/social/hub'
+import { isHubAccount, loadHub, runHubAction } from '@/lib/social/hub'
 
 async function requireModerator() {
   const ctx = await getCurrentAccount()
-  if (!canModerateComments(ctx.role)) throw new ForbiddenError('No tienes acceso a los comentarios.')
+  if (!canModerateComments(ctx.role) || !isHubAccount(ctx.accountId)) throw new ForbiddenError('No tienes acceso a los comentarios.')
   return ctx
 }
 

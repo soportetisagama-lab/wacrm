@@ -18,7 +18,12 @@ import {
 } from './comment-inbox'
 import { SOCIAL_HUB_LINE } from './hub-alert'
 
-const TIMEOUT_MS = 12_000
+/** "LINEA INOX" in production: this module only runs on that line. */
+const INOX_ACCOUNT_ID = '4beea043-4589-4017-b9bb-b22a5075bd2d'
+
+const READ_TIMEOUT_MS = 12_000
+/** Longer than the 20 s the line itself gives Meta. */
+const ACTION_TIMEOUT_MS = 25_000
 
 export interface HubLine {
   id: string
@@ -46,7 +51,7 @@ async function callLine(
     ...(init ? { body: JSON.stringify(init.body) } : {}),
     cache: 'no-store',
     redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(init ? ACTION_TIMEOUT_MS : READ_TIMEOUT_MS),
   })
   const json = (await res.json().catch(() => null)) as {
     data?: unknown
@@ -69,6 +74,16 @@ async function readLine(target: LineTransferTarget): Promise<CommentInbox | null
     console.error(`[redes] ${target.id} not read:`, err instanceof Error ? err.message : err)
   }
   return null
+}
+
+/**
+ * Only the line's own account opens the hub. Someone removed from the team
+ * keeps their login as the owner of a personal account, and this server
+ * holds the keys of every line. SOCIAL_HUB_ACCOUNT_ID is only needed if the
+ * account ever changes.
+ */
+export function isHubAccount(accountId: string): boolean {
+  return accountId === (process.env.SOCIAL_HUB_ACCOUNT_ID?.trim() || INOX_ACCOUNT_ID)
 }
 
 /** One line failing never hides the others. */
