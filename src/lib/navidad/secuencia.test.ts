@@ -6,6 +6,7 @@ import {
   VENTANA_MIN,
   horaEnvio,
   diaActual,
+  historialChat,
   irAlDia,
   MENSAJE_24,
   simularNavidad as simularDesde24,
@@ -165,5 +166,32 @@ describe('24 de diciembre y cambio de día', () => {
   it('si el cliente no responde, se detiene cuando el chat se cierra', () => {
     const a = irAlDia([HOLA], 16 * H, 27)
     expect(simularDesde24(16 * H, a)).toMatchObject({ fase: 'cerrado', paso: 0 })
+  })
+})
+
+describe('respuestas de la IA', () => {
+  it('mientras responde no contesta ni avanza, ni el 24 ni el domingo', () => {
+    const espera: AccionCliente = { tipo: 'texto', texto: 'Hola', id: 1, pendiente: true }
+    const s24 = simularDesde24(16 * H, [espera])
+    expect(s24.fase).toBe('pensando')
+    expect(s24.eventos.map((e) => e.tipo)).toEqual(['libre'])
+    const domingo = simularNavidad(16 * H, [primeros[0], null, primeros[1], null, espera])
+    expect(domingo).toMatchObject({ fase: 'pensando', paso: 2 })
+    expect(domingo.eventos.at(-1)?.tipo).toBe('libre')
+  })
+  it('usa el texto de la IA y deja de preguntar cuando ya sabe dónde está', () => {
+    const s = simularDesde24(16 * H, [
+      { tipo: 'texto', texto: 'Hola', respuesta: '¡Hola! ¿Lima o provincia?' },
+      { tipo: 'texto', texto: 'Soy de Arequipa', respuesta: '¡Gracias!', ubicacion: true },
+      HOLA,
+    ])
+    expect(s.ubicacion).toBe(true)
+    expect(s.eventos.filter((e) => e.tipo === 'pregunta24')).toHaveLength(1)
+    expect(historialChat(s.eventos).slice(0, 4)).toEqual([
+      { rol: 'cliente', texto: 'Hola' },
+      { rol: 'bot', texto: '¡Hola! ¿Lima o provincia?' },
+      { rol: 'cliente', texto: 'Soy de Arequipa' },
+      { rol: 'bot', texto: '¡Gracias!' },
+    ])
   })
 })

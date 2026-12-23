@@ -1,0 +1,57 @@
+import { MENSAJE_24, PASOS_NAVIDAD } from './secuencia'
+
+// ============================================================
+// Instrucciones de la IA para los mensajes de Navidad. Se agregan al
+// prompt de la cuenta: mismo conocimiento y mismas reglas (nunca
+// precios) que el bot de WhatsApp.
+// ============================================================
+
+const LIMA = '[[LIMA]]'
+const PROVINCIA = '[[PROVINCIA]]'
+
+export function contextoNavidad(paso: number | null, ubicacionConocida: boolean): string {
+  const partes = [
+    'Holiday period (overrides any conflicting instruction above):',
+    'No advisor is available from December 24 to 27, 2026. They are back on Monday, December 28, 2026, from 8:00 a.m. Never say an advisor will write or call before that date, and never say you are transferring the chat now. If the customer asks for an advisor, tell them one will attend them on Monday, December 28.',
+    'First respond to what the customer actually said, sent or asked, using only the business information you have. Be warm and brief (at most three short sentences), and include one or two Christmas emojis such as 🎄 🎁 🎅.',
+    'The goal is to keep the customer engaged. Never end the conversation.',
+  ]
+  if (paso === null) {
+    partes.push(
+      'Today is December 24. In this reply also thank them for writing and say that a specialized advisor ("un asesor especializado") will be available on Monday, December 28.',
+      ubicacionConocida
+        ? 'You already know whether they are in Lima or in a province: do not ask again.'
+        : `You do not know yet whether the customer is in Lima or in a province. If this message tells you (including by naming a city or district), acknowledge it, do not ask again, and add the marker ${LIMA} or ${PROVINCIA} at the very end. Otherwise make this your only question, at the end: "¿Estás en Lima o en provincia?". Buttons with "${MENSAJE_24.buttons.map((b) => b.title).join('" and "')}" are shown below your message automatically.`,
+    )
+  } else {
+    const { body, buttons } = PASOS_NAVIDAD[paso].mensaje
+    partes.push(
+      `The last question sent to the customer was: "${body.replace(/\s+/g, ' ')}" with the options: ${buttons.map((b) => b.title).join(', ')}. If their message answers it, confirm their answer. If not, respond to them and ask at most one short question about their project. Do not list the options.`,
+    )
+  }
+  return partes.join('\n')
+}
+
+export interface RespuestaIa {
+  texto: string
+  /** El cliente dijo si está en Lima o en provincia. */
+  ubicacion: boolean
+}
+
+/**
+ * Un monto, no la palabra: "un asesor preparará tu cotización" o "en 2027"
+ * son respuestas normales (hasPrice, pensado para lo que se aprende, las bloquea).
+ */
+const MONTO_RE =
+  /(?:\bs\/\.?|us\$|\$|€|\busd)\s*\d|\d[\d.,]*\s*(?:mil\s+)?(?:soles\b|sol\b|lucas\b|d[oó]lares|usd\b|%|por\s*ciento)|\b(?:cuestan?|cost[oó]s?|precios?|salen?|valen?)\b\D{0,20}\d[\d.,]{2,}/i
+
+/** Limpia las marcas internas. Null si no queda texto o si da un monto. */
+export function leerRespuestaIa(crudo: string): RespuestaIa | null {
+  const ubicacion = crudo.includes(LIMA) || crudo.includes(PROVINCIA)
+  const texto = crudo
+    .replace(/\[\[[^\]]*\]\]/g, '')
+    .trim()
+    .slice(0, 1000)
+  if (!texto || MONTO_RE.test(texto)) return null
+  return { texto, ubicacion }
+}

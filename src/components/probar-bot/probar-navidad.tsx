@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ImageIcon, MessageCircleOff, Mic, Paperclip, RotateCcw, Send, Smile, Square, TreePine } from 'lucide-react';
+import { ImageIcon, Loader2, MessageCircleOff, Mic, Paperclip, RotateCcw, Send, Smile, Square, TreePine } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   diaActual,
+  historialChat,
   irAlDia,
   MENSAJE_24,
   minutoAIso,
@@ -23,7 +24,8 @@ import { Burbuja, type MensajePrueba } from './probar-bot-chat';
 
 // Prueba de los mensajes de Navidad: se avanza del 25 al 27 de diciembre
 // respondiendo como cliente con botones, texto, imágenes, audios o
-// stickers. Corre solo en el navegador: nada se envía, sube ni guarda.
+// stickers. Nada sale por WhatsApp ni se guarda; los textos, imágenes y
+// audios pasan por la IA (/api/probar-bot/navidad) para responderlos.
 
 /** Termina en "a. m." o "p. m.": no agregar otro punto después. */
 function fechaHora(minuto: number): string {
@@ -86,7 +88,8 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
         tipo: 'mensaje',
         sender_type: 'bot',
         content_type: 'interactive',
-        interactive_payload: MENSAJE_24,
+        interactive_payload: { ...MENSAJE_24, body: e.texto },
+        ai_generated: e.ia,
       };
     case 'recordatorio':
       return {
@@ -115,7 +118,7 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
         media_url: e.mensaje.url ?? null,
       };
     case 'respuesta':
-      return { ...base, tipo: 'mensaje', sender_type: 'bot', content_text: e.texto };
+      return { ...base, tipo: 'mensaje', sender_type: 'bot', content_text: e.texto, ai_generated: e.ia === true };
     case 'silencio':
       return { ...base, content_text: '[Prueba] El cliente no respondió.' };
     case 'cerrado':
@@ -134,9 +137,10 @@ export function ProbarNavidad() {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Archivos abiertos en el navegador, para liberarlos al reiniciar o salir. */
   const urls = useRef<string[]>([]);
+  const contador = useRef(0);
 
   const inicio = aMinutos(hora);
-  const { eventos, fase, paso, cierre, llegaAlLunes } = simularNavidad(inicio, acciones);
+  const { eventos, fase, paso, ubicacion, cierre, llegaAlLunes } = simularNavidad(inicio, acciones);
   const hoy = diaActual(acciones, inicio);
 
   useEffect(() => {
@@ -150,10 +154,56 @@ export function ProbarNavidad() {
 
   const agregar = (a: AccionCliente) => setAcciones((prev) => [...prev, a]);
 
+  /** Muestra el mensaje y pide la respuesta a la IA. Si falla, queda la respuesta fija. */
+  const enviarMensaje = async (mensaje: MensajeLibre, archivo?: Blob) => {
+    if (fase === 'pensando') return;
+    // El bot de WhatsApp tampoco lee los stickers.
+    if (mensaje.tipo === 'sticker') {
+      agregar(mensaje);
+      return;
+    }
+    const id = ++contador.current;
+    const nuevo: MensajeLibre = { ...mensaje, id, pendiente: true };
+    const sim = simularNavidad(inicio, [...acciones, nuevo]);
+    agregar(nuevo);
+
+    let cambios: Partial<MensajeLibre> = {};
+    try {
+      const historial = historialChat(sim.eventos);
+      const form = new FormData();
+      form.set(
+        'datos',
+        JSON.stringify({
+          paso: sim.paso,
+          minuto: sim.eventos.at(-1)?.minuto ?? inicio,
+          ubicacion,
+          // El archivo va aparte: su lugar en el historial lo pone el servidor.
+          historial: archivo ? historial.slice(0, -1) : historial,
+        }),
+      );
+      if (archivo) form.set('archivo', archivo);
+      const res = await fetch('/api/probar-bot/navidad', { method: 'POST', body: form });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error(data?.error);
+      cambios = {
+        ...(data.texto ? { respuesta: data.texto, ubicacion: data.ubicacion } : {}),
+        ...(data.transcripcion ? { texto: data.transcripcion } : {}),
+      };
+    } catch (err) {
+      toast.error(`${(err instanceof Error && err.message) || 'La IA no respondió.'} Se usó la respuesta fija.`);
+    }
+    // Si se reinició mientras tanto, el mensaje ya no está y no cambia nada.
+    setAcciones((prev) =>
+      prev.map((a) =>
+        typeof a === 'object' && a?.id === id ? { ...a, ...cambios, pendiente: false } : a,
+      ),
+    );
+  };
+
   const enviarArchivo = (tipo: TipoLibre, archivo: Blob) => {
     const url = URL.createObjectURL(archivo);
     urls.current.push(url);
-    agregar({ tipo, url });
+    void enviarMensaje({ tipo, url }, archivo);
   };
 
   const reiniciar = () => {
@@ -165,12 +215,14 @@ export function ProbarNavidad() {
 
   // Solo responden los botones del último mensaje.
   const tocar = (id: string) => {
+    if (fase === 'pensando') return;
     const { buttons } = paso === null ? MENSAJE_24 : PASOS_NAVIDAD[paso].mensaje;
     if (buttons.some((b) => b.id === id)) agregar(id);
   };
 
   const aviso = {
     inicio: 'Es 24 de diciembre. Escribe el primer mensaje como cliente y después cambia de día arriba.',
+    pensando: 'El bot está leyendo el mensaje…',
     esperando: 'Toca un botón o escribe lo que quieras: todo mantiene el chat abierto 24 horas más.',
     cerrado: 'El chat se cerró porque el cliente no respondió. Escribe como cliente y se vuelve a abrir.',
     respondio: `✅ Chat abierto hasta el ${fechaHora(cierre)} Puedes escribir más o cambiar de día arriba.`,
@@ -219,7 +271,7 @@ export function ProbarNavidad() {
             size="sm"
             variant={dia === hoy ? 'default' : 'outline'}
             aria-pressed={dia === hoy}
-            disabled={fase === 'inicio' && dia !== hoy}
+            disabled={fase === 'pensando' || (fase === 'inicio' && dia !== hoy)}
             onClick={() => dia !== hoy && setAcciones((prev) => irAlDia(prev, inicio, dia))}
           >
             {nombre}
@@ -251,6 +303,11 @@ export function ProbarNavidad() {
             />
           </div>
         ))}
+        {fase === 'pensando' && (
+          <div className="flex w-fit items-center gap-1.5 rounded-2xl rounded-tl-sm bg-card px-3 py-2 text-xs text-muted-foreground shadow-sm">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> El bot está respondiendo…
+          </div>
+        )}
       </div>
 
       <div className="space-y-2 border-t border-border bg-card px-3 py-3">
@@ -262,7 +319,12 @@ export function ProbarNavidad() {
             </Button>
           )}
         </div>
-        <BarraCliente key={sesion} onMensaje={agregar} onArchivo={enviarArchivo} />
+        <BarraCliente
+          key={sesion}
+          ocupado={fase === 'pensando'}
+          onMensaje={(m) => void enviarMensaje(m)}
+          onArchivo={enviarArchivo}
+        />
       </div>
     </div>
   );
@@ -270,9 +332,12 @@ export function ProbarNavidad() {
 
 /** Barra para escribir como cliente: texto, imagen, sticker y audio propios. */
 function BarraCliente({
+  ocupado,
   onMensaje,
   onArchivo,
 }: {
+  /** La IA está respondiendo: se puede escribir, pero no enviar. */
+  ocupado: boolean;
   onMensaje: (m: MensajeLibre) => void;
   onArchivo: (tipo: TipoLibre, archivo: Blob) => void;
 }) {
@@ -293,7 +358,7 @@ function BarraCliente({
 
   const enviar = () => {
     const t = texto.trim();
-    if (!t) return;
+    if (!t || ocupado) return;
     setTexto('');
     onMensaje({ tipo: 'texto', texto: t });
   };
@@ -356,17 +421,18 @@ function BarraCliente({
         enviar();
       }}
     >
-      <BotonArchivo etiqueta="Enviar imagen" accept="image/*" onChange={elegir('imagen')}>
+      <BotonArchivo etiqueta="Enviar imagen" accept="image/*" disabled={ocupado || grabando} onChange={elegir('imagen')}>
         <ImageIcon className="h-5 w-5" />
       </BotonArchivo>
       <BotonArchivo
         etiqueta="Enviar sticker"
+        disabled={ocupado || grabando}
         accept="image/webp,image/png,image/gif"
         onChange={elegir('sticker')}
       >
         <Smile className="h-5 w-5" />
       </BotonArchivo>
-      <BotonArchivo etiqueta="Adjuntar audio" accept="audio/*" onChange={elegir('audio')}>
+      <BotonArchivo etiqueta="Adjuntar audio" accept="audio/*" disabled={ocupado || grabando} onChange={elegir('audio')}>
         <Paperclip className="h-5 w-5" />
       </BotonArchivo>
       <textarea
@@ -386,13 +452,14 @@ function BarraCliente({
         className="max-h-32 min-h-10 min-w-0 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       {texto.trim() ? (
-        <Button type="submit" size="icon" aria-label="Enviar" title="Enviar">
+        <Button type="submit" size="icon" disabled={ocupado} aria-label="Enviar" title="Enviar">
           <Send className="h-4 w-4" />
         </Button>
       ) : (
         <Button
           type="button"
           size="icon"
+          disabled={ocupado}
           variant={grabando ? 'destructive' : 'default'}
           onClick={() => void grabar()}
           aria-label={grabando ? 'Terminar y enviar audio' : 'Grabar audio'}
@@ -408,20 +475,22 @@ function BarraCliente({
 function BotonArchivo({
   etiqueta,
   accept,
+  disabled,
   onChange,
   children,
 }: {
   etiqueta: string;
   accept: string;
+  disabled: boolean;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   children: React.ReactNode;
 }) {
   return (
     <label
       title={etiqueta}
-      className="flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-accent hover:text-foreground"
+      className="flex h-10 w-9 shrink-0 cursor-pointer items-center has-disabled:pointer-events-none has-disabled:opacity-50 justify-center rounded-lg text-muted-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-accent hover:text-foreground"
     >
-      <input type="file" accept={accept} onChange={onChange} aria-label={etiqueta} className="sr-only" />
+      <input type="file" accept={accept} disabled={disabled} onChange={onChange} aria-label={etiqueta} className="sr-only" />
       {children}
     </label>
   );

@@ -186,10 +186,25 @@ export interface MensajeLibre {
   texto?: string
   /** Dirección local del archivo (solo existe en el navegador). */
   url?: string
+  /** Lo identifica mientras la IA prepara su respuesta. */
+  id?: number
+  /** La IA todavía está preparando la respuesta. */
+  pendiente?: boolean
+  /** Respuesta de la IA; sin ella se usa la respuesta fija. */
+  respuesta?: string
+  /** El 24: el mensaje dice si está en Lima o en provincia. */
+  ubicacion?: boolean
 }
 
 /** Id del botón tocado, mensaje propio, o null: no escribe (más) y pasa el tiempo. */
 export type AccionCliente = string | MensajeLibre | null
+
+const NOMBRE_LIBRE: Record<TipoLibre, string> = {
+  texto: 'un texto',
+  imagen: 'una imagen',
+  audio: 'un audio',
+  sticker: 'un sticker',
+}
 
 /** Respuesta del bot al primer mensaje libre de cada día. */
 export const RESPUESTAS_LIBRES: Record<TipoLibre, string> = {
@@ -210,30 +225,33 @@ export const TEXTO_RECORDATORIO =
 
 export type EventoNavidad =
   /** Respuesta con botones del 24. */
-  | { tipo: 'pregunta24'; minuto: number }
+  | { tipo: 'pregunta24'; minuto: number; texto: string; ia: boolean }
   | { tipo: 'mensaje'; minuto: number; paso: number }
   /** Repite los botones del paso a quien no respondió, antes del cierre. */
   | { tipo: 'recordatorio'; minuto: number; paso: number }
   | { tipo: 'cliente'; minuto: number; boton: { id: string; title: string } }
   | { tipo: 'libre'; minuto: number; mensaje: MensajeLibre }
-  | { tipo: 'respuesta'; minuto: number; texto: string }
+  | { tipo: 'respuesta'; minuto: number; texto: string; ia?: boolean }
   | { tipo: 'silencio'; minuto: number }
   | { tipo: 'cerrado'; minuto: number }
 
 /**
  * - inicio: el 24, el cliente todavía no escribe.
+ * - pensando: la IA prepara la respuesta al último mensaje.
  * - esperando: el cliente aún no responde el último mensaje.
  * - cerrado: no se le puede escribir hasta que responda.
  * - respondio: ya respondió; puede escribir más o pasar al siguiente mensaje.
  * - fin: respondió todo o ya no quedan mensajes; todavía puede escribir más.
  */
-export type FaseNavidad = 'inicio' | 'esperando' | 'cerrado' | 'respondio' | 'fin'
+export type FaseNavidad = 'inicio' | 'pensando' | 'esperando' | 'cerrado' | 'respondio' | 'fin'
 
 export interface SimulacionNavidad {
   eventos: EventoNavidad[]
   fase: FaseNavidad
   /** Último paso enviado (sus botones se pueden tocar), o null si aún es el 24. */
   paso: number | null
+  /** El 24: ya se sabe si está en Lima o en provincia. */
+  ubicacion: boolean
   /** Hasta cuándo se le puede escribir sin plantilla. */
   cierre: number
   /** True si el chat sigue abierto cuando vuelven los asesores. */
@@ -268,10 +286,21 @@ export function simularNavidad(
   let envioAnterior: number | null = null
   let respondio = false
   let pasoActual: number | null = null
+  let ubicacion = false
+  // Un mensaje pendiente siempre es el último: la pantalla no deja seguir.
+  const ultimaAccion = acciones.at(-1)
+  const pensando = typeof ultimaAccion === 'object' && ultimaAccion?.pendiente === true
 
   const estado = (fase: FaseNavidad): SimulacionNavidad => {
     const cierre = ultima + VENTANA_MIN
-    return { eventos, fase, paso: pasoActual, cierre, llegaAlLunes: cierre > REGRESO_ASESORES }
+    return {
+      eventos,
+      fase: pensando ? 'pensando' : fase,
+      paso: pasoActual,
+      ubicacion,
+      cierre,
+      llegaAlLunes: cierre > REGRESO_ASESORES,
+    }
   }
   const recibir = (accion: string | MensajeLibre, minuto: number, primero: boolean) => {
     const paso = PASOS_NAVIDAD[pasoActual ?? 0]
@@ -282,8 +311,15 @@ export function simularNavidad(
       eventos.push({ tipo: 'respuesta', minuto, texto: paso.respuestas[boton.id] })
     } else {
       eventos.push({ tipo: 'libre', minuto, mensaje: accion })
-      const texto = primero ? RESPUESTAS_LIBRES[accion.tipo] : RESPUESTA_OTRO_MENSAJE
-      eventos.push({ tipo: 'respuesta', minuto, texto })
+      const fija = primero ? RESPUESTAS_LIBRES[accion.tipo] : RESPUESTA_OTRO_MENSAJE
+      if (!accion.pendiente) {
+        eventos.push({
+          tipo: 'respuesta',
+          minuto,
+          texto: accion.respuesta ?? fija,
+          ia: accion.respuesta !== undefined,
+        })
+      }
     }
     ultima = minuto
     respondio = true
@@ -291,7 +327,6 @@ export function simularNavidad(
 
   // El 24: chat abierto, el cliente escribe lo que quiera.
   let escribio = false
-  let ubicacion = false
   while (cola.length > 0) {
     const accion = cola.shift() ?? null
     if (accion === null) {
@@ -307,11 +342,15 @@ export function simularNavidad(
       eventos.push({ tipo: 'respuesta', minuto, texto: RESPUESTAS_24[boton.id] })
     } else {
       eventos.push({ tipo: 'libre', minuto, mensaje: accion })
-      eventos.push(
-        ubicacion
-          ? { tipo: 'respuesta', minuto, texto: OTRA_RESPUESTA_24 }
-          : { tipo: 'pregunta24', minuto },
-      )
+      if (accion.ubicacion) ubicacion = true
+      if (!accion.pendiente) {
+        const ia = accion.respuesta !== undefined
+        eventos.push(
+          ubicacion
+            ? { tipo: 'respuesta', minuto, texto: accion.respuesta ?? OTRA_RESPUESTA_24, ia }
+            : { tipo: 'pregunta24', minuto, texto: accion.respuesta ?? MENSAJE_24.body, ia },
+        )
+      }
     }
     ultima = minuto
     escribio = true
@@ -363,6 +402,7 @@ export function simularNavidad(
     }
 
     if (accion !== null) recibir(accion, momento + 5, true)
+    if (pensando && cola.length === 0) return estado('respondio')
     // El seguimiento sale enseguida; en los demás casos el cliente puede
     // escribir más antes de que pase el tiempo.
     if (!respondio || PASOS_NAVIDAD[i + 1]?.seguimiento) continue
@@ -378,6 +418,32 @@ export function simularNavidad(
   // Ya no quedan mensajes por enviar: solo sigue lo que el cliente escriba.
   for (const accion of cola) if (accion !== null) recibir(accion, ultima + 1, false)
   return estado('fin')
+}
+
+export interface TurnoChat {
+  rol: 'cliente' | 'bot'
+  texto: string
+}
+
+/** La conversación como texto, para que la IA la lea. */
+export function historialChat(eventos: readonly EventoNavidad[]): TurnoChat[] {
+  return eventos.flatMap((e): TurnoChat[] => {
+    switch (e.tipo) {
+      case 'mensaje':
+        return [{ rol: 'bot', texto: PASOS_NAVIDAD[e.paso].mensaje.body }]
+      case 'recordatorio':
+        return [{ rol: 'bot', texto: TEXTO_RECORDATORIO }]
+      case 'pregunta24':
+      case 'respuesta':
+        return [{ rol: 'bot', texto: e.texto }]
+      case 'cliente':
+        return [{ rol: 'cliente', texto: e.boton.title }]
+      case 'libre':
+        return [{ rol: 'cliente', texto: e.mensaje.texto ?? `(envió ${NOMBRE_LIBRE[e.mensaje.tipo]})` }]
+      default:
+        return []
+    }
+  })
 }
 
 /** Día de diciembre en que está la prueba. */
