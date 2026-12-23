@@ -138,6 +138,8 @@ function InboxPageInner() {
   const [resyncToken, setResyncToken] = useState(0);
   /** Bumped by the refresh button only: the list is then read in full. */
   const [fullReadToken, setFullReadToken] = useState(0);
+  /** Bumped by clicking the open chat again while it shows no messages. */
+  const [threadRetryToken, setThreadRetryToken] = useState(0);
 
   /**
    * Whether the desktop contact sidebar (tags / deals / notes) is shown.
@@ -546,6 +548,10 @@ function InboxPageInner() {
   useEffect(() => {
     activeConversationIdRef.current = activeConversation?.id ?? null;
   }, [activeConversation?.id]);
+  const hasMessagesRef = useRef(false);
+  useEffect(() => {
+    hasMessagesRef.current = messages.length > 0;
+  }, [messages]);
   const userIdRef = useRef(user?.id);
   useEffect(() => {
     userIdRef.current = user?.id;
@@ -567,11 +573,14 @@ function InboxPageInner() {
 
   const handleSelectConversation = useCallback(
     (conv: Conversation) => {
-      // Re-clicking the already-active conversation would clear the
-      // messages array, but the fetch effect in MessageThread only re-runs
-      // when conversationId changes — so messages would stay empty until
-      // the user navigated away and back. Bail out early instead.
-      if (activeConversation?.id === conv.id) return;
+      // Re-clicking the already-active conversation must not clear its
+      // messages. If it has none on screen (the read failed or is stuck),
+      // the click asks for them again. The open chat is read from a ref so
+      // this callback stays stable: a new one re-renders every list row.
+      if (activeConversationIdRef.current === conv.id) {
+        if (!hasMessagesRef.current) setThreadRetryToken((n) => n + 1);
+        return;
+      }
       setActiveConversation(conv);
       setActiveContact(conv.contact ?? null);
       // Show what we already had for this chat instantly (WhatsApp-style)
@@ -616,7 +625,7 @@ function InboxPageInner() {
       // replace() to avoid polluting browser history with every click.
       router.replace(`/inbox?c=${conv.id}`, { scroll: false });
     },
-    [activeConversation?.id, router, user?.id]
+    [router, user?.id]
   );
 
   // Mobile "back" — deselect the conversation so the list pane comes
@@ -911,7 +920,7 @@ function InboxPageInner() {
             onStatusChange={handleStatusChange}
             onAssignChange={handleAssignChange}
             onBack={handleCloseConversation}
-            resyncToken={resyncToken}
+            resyncToken={resyncToken + threadRetryToken}
             onRefresh={handleManualRefresh}
             contactPanelOpen={contactPanelOpen}
             onToggleContactPanel={handleToggleContactPanel}
