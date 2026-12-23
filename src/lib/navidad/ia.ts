@@ -55,7 +55,7 @@ export interface RespuestaIa {
 
 /** Moneda: se bloquea aunque el monto venga en letras ("dos mil soles"). */
 const MONEDA_RE =
-  /(?<![a-záéíóúñ])s\s*\/\s*\.?\s*(?!n\b)|\$|€|\b(?:soles|sol|lucas|d[oó]lar(?:es)?|usd|pen)\b|(?<!\b100\s*)%|\bpor\s*ciento\b/i
+  /\bus\s*\d|(?<![a-záéíóúñ])s\s*\/\s*\.?\s*(?!n\b)|\$|€|\b(?:soles|sol|lucas|d[oó]lar(?:es)?|usd|pen)\b|(?<!\b100\s*)%|\bpor\s*ciento\b/i
 
 /** Cifra de 3 o más dígitos (o "mil", "cientos") poco después de una palabra de precio. */
 const PRECIO_CON_CIFRA_RE =
@@ -70,7 +70,7 @@ const VERBO_CON_CIFRA_RE =
  * son respuestas normales (hasPrice, pensado para lo que se aprende, las bloquea).
  */
 export function daMonto(texto: string): boolean {
-  const limpio = texto.replace(/[*_~]/g, '')
+  const limpio = texto.replace(/[*_~]/g, '').replace(/\baprox\./gi, 'aprox')
   return MONEDA_RE.test(limpio) || PRECIO_CON_CIFRA_RE.test(limpio) || VERBO_CON_CIFRA_RE.test(limpio)
 }
 
