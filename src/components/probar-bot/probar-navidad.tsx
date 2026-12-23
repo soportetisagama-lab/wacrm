@@ -111,6 +111,8 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
 export function ProbarNavidad() {
   const [hora, setHora] = useState('16:00');
   const [acciones, setAcciones] = useState<AccionCliente[]>([]);
+  /** Cambia al reiniciar: descarta el texto y la grabación en curso. */
+  const [sesion, setSesion] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Archivos abiertos en el navegador, para liberarlos al reiniciar o salir. */
   const urls = useRef<string[]>([]);
@@ -138,6 +140,7 @@ export function ProbarNavidad() {
     urls.current.forEach((u) => URL.revokeObjectURL(u));
     urls.current = [];
     setAcciones([]);
+    setSesion((n) => n + 1);
   };
 
   // Solo responden los botones del último mensaje.
@@ -219,7 +222,7 @@ export function ProbarNavidad() {
             </Button>
           )}
         </div>
-        <BarraCliente onMensaje={agregar} onArchivo={enviarArchivo} />
+        <BarraCliente key={sesion} onMensaje={agregar} onArchivo={enviarArchivo} />
       </div>
     </div>
   );
@@ -236,6 +239,8 @@ function BarraCliente({
   const [texto, setTexto] = useState('');
   const [grabando, setGrabando] = useState(false);
   const grabador = useRef<MediaRecorder | null>(null);
+  /** Mientras se pide el permiso del micrófono, otro toque no abre una segunda grabación. */
+  const iniciando = useRef(false);
   const montado = useRef(true);
 
   useEffect(() => {
@@ -270,17 +275,21 @@ function BarraCliente({
       if (grabador.current.state === 'recording') grabador.current.stop();
       return;
     }
+    if (iniciando.current) return;
+    iniciando.current = true;
+    let stream: MediaStream | null = null;
+    const soltarMicrofono = () => stream?.getTracks().forEach((t) => t.stop());
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!montado.current) {
-        stream.getTracks().forEach((t) => t.stop());
+        soltarMicrofono();
         return;
       }
       const rec = new MediaRecorder(stream);
       const partes: Blob[] = [];
       rec.ondataavailable = (e) => partes.push(e.data);
       rec.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
+        soltarMicrofono();
         grabador.current = null;
         if (!montado.current) return;
         setGrabando(false);
@@ -291,7 +300,11 @@ function BarraCliente({
       rec.start();
       setGrabando(true);
     } catch {
+      soltarMicrofono();
+      grabador.current = null;
       toast.error('No se pudo usar el micrófono. Permite el acceso o adjunta un audio.');
+    } finally {
+      iniciando.current = false;
     }
   };
 
