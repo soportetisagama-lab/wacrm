@@ -136,6 +136,8 @@ function InboxPageInner() {
    * once on conversationId-change as usual.
    */
   const [resyncToken, setResyncToken] = useState(0);
+  /** Bumped by the refresh button only: the list is then read in full. */
+  const [fullReadToken, setFullReadToken] = useState(0);
 
   /**
    * Whether the desktop contact sidebar (tags / deals / notes) is shown.
@@ -536,6 +538,7 @@ function InboxPageInner() {
    * separate code path to keep in sync.
    */
   const handleManualRefresh = useCallback(() => {
+    setFullReadToken((n) => n + 1);
     setResyncToken((n) => n + 1);
   }, []);
 
@@ -855,6 +858,7 @@ function InboxPageInner() {
             conversations={visibleConversations}
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
+            fullReadToken={fullReadToken}
             initialUnassignedOpen={searchParams.get("asesor") === "sin-asignar"}
           />
         </div>
