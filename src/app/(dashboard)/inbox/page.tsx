@@ -533,6 +533,15 @@ function InboxPageInner() {
     };
   }, []);
 
+  // Reads fail while an expired session can't be refreshed (PC back from
+  // sleep with no network yet): read again as soon as it is.
+  useEffect(() => {
+    const { data } = createClient().auth.onAuthStateChange((event) => {
+      if (event === "TOKEN_REFRESHED") setResyncToken((n) => n + 1);
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
   /**
    * Manual refresh trigger for the thread-header refresh button.
    * Bumps the same resyncToken the reconnect / visibility paths use,
