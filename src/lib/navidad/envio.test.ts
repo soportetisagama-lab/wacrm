@@ -166,6 +166,21 @@ describe('mensajes seguidos', () => {
     await responderNavidad(db, chat, {}, en(901))
     expect(h.texto.mock.calls.map((c) => c[0].text)).toEqual(['¡Anotado, dos mesas!'])
   })
+  it('escribe el título del botón de la plantilla: se contesta y sigue la pregunta del horario', async () => {
+    msg(3 * DIA + 800, { sender_type: 'bot', content_type: 'template', template_name: 'navidad_2026_proyecto' })
+    msg(3 * DIA + 810, { content_text: 'En enero' })
+    const toque = { botonId: null, plantilla: null, texto: 'En enero' }
+    expect(await responderBotonNavidad(db, chat, toque, en(3 * DIA + 810))).toBe(true)
+    expect(h.texto.mock.calls[0][0].text).toBe(PASOS_NAVIDAD[2].respuestas.nav27_enero)
+    expect(h.botones.mock.calls[0][0].bodyText).toBe(PASOS_NAVIDAD[3].mensaje.body)
+  })
+  it('un mensaje guardado justo antes de la respuesta anterior no se pierde', async () => {
+    msg(900)
+    msg(901, { content_text: 'necesito dos mesas' })
+    msg(901, { sender_type: 'bot', content_type: 'interactive', content_text: MENSAJE_24.body })
+    await responderNavidad(db, chat, {}, en(902))
+    expect(h.ia).toHaveBeenCalledTimes(1)
+  })
   it('si solo tocó el botón, no se agrega nada', async () => {
     msg(900, { interactive_reply_id: 'nav24_lima', content_text: 'Lima' })
     msg(901, { sender_type: 'bot', content_text: RESPUESTAS_24.nav24_lima })

@@ -216,6 +216,12 @@ const sinAdornos = (t: string) =>
     .trim()
     .toLowerCase()
 
+/** Plantilla de Navidad si es lo último que se le envió, o null. */
+export function ultimaPlantilla(filas: readonly FilaMensaje[]): string | null {
+  const nombre = filas.findLast((m) => m.sender_type !== 'customer')?.template_name ?? ''
+  return Object.values(PLANTILLAS).includes(nombre) ? nombre : null
+}
+
 /** Id del botón de una de las dos plantillas, según su nombre y el texto tocado. */
 export function botonDePlantilla(plantilla: string | null, texto: string): string | null {
   const paso = Object.entries(PLANTILLAS).find(([, nombre]) => nombre === plantilla)?.[0]
@@ -224,8 +230,12 @@ export function botonDePlantilla(plantilla: string | null, texto: string): strin
   return boton?.id ?? null
 }
 
-const TITULOS = new Set(Object.keys(PLANTILLAS).flatMap((p) => PASOS_NAVIDAD[Number(p)].mensaje.buttons.map((b) => sinAdornos(b.title))))
+/** Botón de plantilla que dice eso, sin saber a cuál contesta. */
+const botonPorTitulo = (texto: string): string | null =>
+  Object.values(PLANTILLAS).reduce<string | null>((id, p) => id ?? botonDePlantilla(p, texto), null)
 
+/** La hora del cliente la pone Meta: su mensaje puede quedar guardado justo antes de una respuesta anterior. */
+const DESFASE_MS = 10_000
 /** Un turno que no se sabe cuándo empezó: se mira hasta este tiempo antes de la última respuesta. */
 const TURNO_MS = 90_000
 
@@ -251,18 +261,22 @@ export function pendientes<T extends FilaMensaje>(
     return false
   }
   const ultima = filas.findLastIndex((m, i) => m.sender_type !== 'customer' && !esDeBoton(i))
-  const conPlantilla = filas.some((m) => Object.values(PLANTILLAS).includes(m.template_name ?? ''))
+  /** Botón de una plantilla (llega como texto) que ya recibió su respuesta. */
+  const botonContestado = (m: T) => {
+    const id = botonPorTitulo(m.content_text ?? '')
+    const respuesta = id && respuestaBoton(id)?.texto
+    return Boolean(respuesta) && filas.slice(filas.indexOf(m)).some((r) => r.content_text === respuesta)
+  }
   const libre = (m: T) =>
-    m.sender_type === 'customer' &&
-    !respuestaBoton(m.interactive_reply_id ?? '') &&
-    !(conPlantilla && TITULOS.has(sinAdornos(m.content_text ?? '')))
+    m.sender_type === 'customer' && !respuestaBoton(m.interactive_reply_id ?? '') && !botonContestado(m)
   const at = (m: T) => new Date(m.created_at).getTime()
   const { desde } = opciones
   if (desde !== undefined) return filas.filter((m) => libre(m) && at(m) >= desde)
   const nuevos = filas.slice(ultima + 1).filter(libre)
-  if (nuevos.length > 0 || !opciones.huerfano || ultima < 0) return nuevos
-  const limite = at(filas[ultima]) - TURNO_MS
-  return filas.filter((m) => libre(m) && at(m) >= limite)
+  if (nuevos.length > 0 || ultima < 0) return nuevos
+  const limite = at(filas[ultima]) - (opciones.huerfano ? TURNO_MS : DESFASE_MS)
+  const recientes = filas.filter((m) => libre(m) && at(m) >= limite)
+  return opciones.huerfano ? recientes : recientes.slice(-1)
 }
 
 /** "NO" (o parecido) como respuesta a una plantilla: no quiere promociones. */
