@@ -94,7 +94,7 @@ export function ProbarNavidad() {
   const [respuestas, setRespuestas] = useState<(string | null)[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const { eventos, pasoActivo, cerrado, cierre } = simularNavidad(aMinutos(hora), respuestas);
+  const { eventos, pasoActivo, cerrado, cierre, llegaAlLunes } = simularNavidad(aMinutos(hora), respuestas);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -166,7 +166,9 @@ export function ProbarNavidad() {
             ? cerrado
               ? 'El cliente todavía puede responder y el chat se vuelve a abrir. Pruébalo:'
               : 'Toca un botón del mensaje o responde con otra cosa. Todo mantiene el chat abierto 24 horas más:'
-            : `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`}
+            : llegaAlLunes
+              ? `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`
+              : `⚠️ El chat se cierra antes de que vuelvan los asesores: ${fechaHora(cierre)} Si el cliente vuelve a escribir, se abre otra vez.`}
         </p>
         {pasoActivo !== null && (
           <div className="flex flex-wrap items-center gap-2">

@@ -63,6 +63,10 @@ describe('simularNavidad', () => {
     expect(s.pasoActivo).toBe(3)
     expect(s.eventos.at(-1)).toMatchObject({ tipo: 'mensaje', paso: 3, minuto: s.eventos.at(-2)?.minuto })
   })
+  it('avisa si el chat no llega abierto al lunes', () => {
+    expect(simularNavidad(0, primeros)).toMatchObject({ pasoActivo: null, llegaAlLunes: false })
+    expect(simularNavidad(16 * H, primeros)).toMatchObject({ pasoActivo: null, llegaAlLunes: true })
+  })
   it('un texto, imagen, audio o sticker también mantiene el chat abierto', () => {
     for (const l of RESPUESTAS_LIBRES) {
       const s = simularNavidad(16 * H, [l.id, l.id, l.id, l.id])

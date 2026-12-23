@@ -207,6 +207,8 @@ export interface SimulacionNavidad {
   cerrado: boolean
   /** Hasta cuándo se le puede escribir sin plantilla. */
   cierre: number
+  /** True si el chat sigue abierto cuando vuelven los asesores. */
+  llegaAlLunes: boolean
 }
 
 /** En la prueba, quien responde tarde lo hace 3 horas después del cierre. */
@@ -246,7 +248,13 @@ export function simularNavidad(
       : horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
     if (envio === null) continue
     const cierre = ultima + VENTANA_MIN
-    const esperando = (cerrado: boolean) => ({ eventos, pasoActivo: i, cerrado, cierre })
+    const esperando = (cerrado: boolean) => ({
+      eventos,
+      pasoActivo: i,
+      cerrado,
+      cierre,
+      llegaAlLunes: cierre > REGRESO_ASESORES,
+    })
 
     let momento = envio
     envioAnterior = envio
@@ -297,7 +305,14 @@ export function simularNavidad(
       texto: boton ? paso.respuestas[boton.id] : (libre?.respuesta ?? ''),
     })
   }
-  return { eventos, pasoActivo: null, cerrado: false, cierre: ultima + VENTANA_MIN }
+  const cierre = ultima + VENTANA_MIN
+  return {
+    eventos,
+    pasoActivo: null,
+    cerrado: false,
+    cierre,
+    llegaAlLunes: cierre > REGRESO_ASESORES,
+  }
 }
 
 /** Instante real (ISO) de un minuto de la secuencia. */
