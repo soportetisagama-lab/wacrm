@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
   assignedAdvisorHasReplied: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
-    autoResponders: [] as { id: string }[],
+    automationAnswered: false as boolean,
     claim: true as boolean,
     updatePayload: null as Record<string, unknown> | null,
     rpcCalls: [] as { name: string; args: unknown }[],
@@ -60,6 +60,9 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
+vi.mock('./automation-answered', () => ({
+  automationAnsweredLastMessage: async () => h.state.automationAnswered,
+}))
 vi.mock('@/lib/derivacion-auto', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/derivacion-auto')>()),
   programarDerivacionAuto: h.programarDerivacionAuto,
@@ -102,17 +105,6 @@ vi.mock('@/lib/whatsapp/encryption', () => ({ decrypt: h.decrypt }))
 vi.mock('./admin-client', () => ({
   supabaseAdmin: () => ({
     from: (table: string) => {
-      if (table === 'automations') {
-        // .select().eq().eq().in().limit() → active auto-responders
-        const chain = {
-          select: () => chain,
-          eq: () => chain,
-          in: () => chain,
-          limit: () =>
-            Promise.resolve({ data: h.state.autoResponders, error: null }),
-        }
-        return chain
-      }
       if (table === 'whatsapp_config') {
         // .select().eq().single() → decrypted access_token source
         const chain = {
@@ -330,7 +322,7 @@ beforeEach(() => {
     // this to 0 explicitly to test that behavior.
     ai_reply_count: 1,
   }
-  h.state.autoResponders = []
+  h.state.automationAnswered = false
   // The assigned advisor hasn't written yet unless a test says so.
   h.assignedAdvisorHasReplied.mockReset()
   h.assignedAdvisorHasReplied.mockResolvedValue(false)
@@ -406,8 +398,8 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(systemPrompt).toContain('Returns accepted within 30 days.')
   })
 
-  it('stands down when an active message-level automation exists', async () => {
-    h.state.autoResponders = [{ id: 'auto-1' }]
+  it('stands down when an automation already answered this message', async () => {
+    h.state.automationAnswered = true
     await dispatchInboundToAiReply(ARGS)
     expect(h.generateReply).not.toHaveBeenCalled()
     expect(h.engineSendText).not.toHaveBeenCalled()
