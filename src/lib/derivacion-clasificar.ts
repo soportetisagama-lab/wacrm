@@ -111,6 +111,14 @@ export function buildClasificarPrompt(businessContext?: string | null): string {
       'La conversación puede tener uno o dos mensajes: con poca información, es "lead". ' +
       'Esta empresa solo atiende Lima Metropolitana y el Callao: un cliente de cualquier distrito de Lima o del Callao ' +
       '(Callao, Bellavista, La Perla, La Punta, Carmen de la Legua, Ventanilla, Mi Perú) es "lead". ' +
+      'Los distritos de Lima Metropolitana son: Cercado de Lima, Ancón, Ate, Barranco, Breña, Carabayllo, Chaclacayo, ' +
+      'Chorrillos, Cieneguilla, Comas, El Agustino, Independencia, Jesús María, La Molina, La Victoria, Lince, Los Olivos, ' +
+      'Lurigancho (Chosica, Huachipa), Lurín, Magdalena del Mar, Miraflores, Pachacámac, Pucusana, Pueblo Libre, ' +
+      'Puente Piedra, Punta Hermosa, Punta Negra, Rímac, San Bartolo, San Borja, San Isidro, San Juan de Lurigancho (SJL), ' +
+      'San Juan de Miraflores (SJM), San Luis, San Martín de Porres (SMP), San Miguel, Santa Anita, Santa María del Mar, ' +
+      'Santa Rosa, Santiago de Surco, Surquillo, Villa El Salvador (VES) y Villa María del Triunfo (VMT). ' +
+      'Ninguno de ellos es provincia, aunque el cliente escriba solo el nombre del distrito o con errores de ortografía, ' +
+      'salvo que diga que está en otra ciudad o departamento (por ejemplo "Miraflores, Arequipa"). ' +
       'Si el cliente dijo claramente que el proyecto, la obra o la entrega es en provincia (fuera de Lima Metropolitana ' +
       'y del Callao, por ejemplo Arequipa, Piura, Huancayo o Ica), es "atc" con motivo "otro_tema". ' +
       'Si no dijo dónde es o no está claro, es "lead". ' +
