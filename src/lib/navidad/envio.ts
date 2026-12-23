@@ -30,6 +30,7 @@ import {
   pideBaja,
   PLANTILLAS,
   respuestaBoton,
+  ultimaPlantilla,
   type EnvioPendiente,
   type EstadoNavidad,
   type FilaMensaje,
@@ -168,15 +169,15 @@ export async function responderBotonNavidad(
   ahora: Date = new Date(),
 ): Promise<boolean> {
   if (!navidadEnCurso(ahora)) return false
-  const id = toque.botonId ?? botonDePlantilla(toque.plantilla, toque.texto)
-  const respuesta = id ? respuestaBoton(id) : null
-  const baja = !respuesta && !toque.botonId && pideBaja(toque.texto)
-  if (!respuesta && !baja) return false
+  if (toque.botonId && !respuestaBoton(toque.botonId)) return false
   try {
     const filas = (await leerMensajes(db, [chat.conversationId])).get(chat.conversationId) ?? []
-    if (baja) {
-      const ultimo = filas.findLast((m) => m.sender_type !== 'customer')
-      if (!Object.values(PLANTILLAS).includes(ultimo?.template_name ?? '')) return false
+    // También si escribió el título del botón en lugar de tocarlo.
+    const plantilla = ultimaPlantilla(filas)
+    const id = toque.botonId ?? botonDePlantilla(toque.plantilla ?? plantilla, toque.texto)
+    const respuesta = id ? respuestaBoton(id) : null
+    if (!respuesta) {
+      if (toque.botonId || !plantilla || !pideBaja(toque.texto)) return false
       const { error } = await db
         .from('contacts')
         .update({ ai_nudge_opt_out: true, ai_nudge_opt_out_at: ahora.toISOString() })
@@ -192,10 +193,12 @@ export async function responderBotonNavidad(
       await enviarTexto(chat, DESPEDIDA_PROVINCIA)
       return true
     }
-    await enviarTexto(chat, respuesta!.texto)
-    if (respuesta!.paso === PASO_PROYECTO) await seguirConLlamada(chat, estado)
+    await enviarTexto(chat, respuesta.texto)
+    if (respuesta.paso === PASO_PROYECTO) await seguirConLlamada(chat, estado)
   } catch (err) {
     console.error(LOG, 'botón:', err instanceof Error ? err.message : err, { conversationId: chat.conversationId })
+    // Si no era un botón, lo contesta la IA.
+    return Boolean(toque.botonId)
   }
   return true
 }
