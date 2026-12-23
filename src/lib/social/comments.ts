@@ -28,6 +28,8 @@ import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { hasPrice } from '@/lib/ai/learning/guards'
 import { awaitingPhoneSummary, loadContactPhoneState } from '@/lib/ai/awaiting-phone'
 import { CHANNEL_LABEL } from '@/lib/channels/types'
+import { asignarPerfilSinNumero } from '@/lib/conversations/perfil-sin-numero'
+import { derivacionConfigurada } from '@/lib/derivacion-auto'
 import { findCampaign } from './comment-campaigns'
 import { manualCommenterId } from './comment-inbox'
 import { GraphApiError, replyToComment, sendPrivateReply } from './graph'
@@ -169,6 +171,13 @@ async function recordPrivateReply(
     }
     const { error: convErr } = await db.from('conversations').update(update).eq('id', conversation.id)
     if (convErr) console.error('[social-webhook] private reply conversation update failed:', convErr.message)
+
+    // No number yet: to the "@" profile right away, as ./inbound does when
+    // they write — a commenter who never answers must not stay unassigned.
+    // The bot keeps the thread, and the number moves it to a real advisor.
+    if (phoneState?.needsPhone && !conversation.assigned_agent_id && derivacionConfigurada()) {
+      await asignarPerfilSinNumero(db, { accountId: config.account_id, conversationId: conversation.id })
+    }
   } catch (err) {
     console.error('[social-webhook] private reply not stored in the conversation:', err)
   }
