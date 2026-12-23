@@ -46,7 +46,9 @@ export function TotalUnreadProvider({ children }: { children: ReactNode }) {
     (async () => {
       const { data, error } = await supabase
         .from("conversations")
-        .select("id, unread_count");
+        .select("id, unread_count")
+        // Only the unread ones: the rest add nothing to the count.
+        .gt("unread_count", 0);
       if (cancelled || error || !data) return;
 
       const map = new Map<string, number>();

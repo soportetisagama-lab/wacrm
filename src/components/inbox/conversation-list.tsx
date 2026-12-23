@@ -16,7 +16,8 @@ import {
 } from "@/lib/inbox/conversations";
 import { cn } from "@/lib/utils";
 import { avatarTintStyle } from "@/lib/inbox/avatar-tint";
-import { fetchAllPages } from "@/lib/inbox/fetch-all-pages";
+import { fetchAllById } from "@/lib/inbox/fetch-all-by-id";
+import { changesSince, latestUpdate, type ListReadState } from "@/lib/inbox/list-resync";
 import { TAGS_CHANGED_EVENT } from "@/lib/contact-events";
 import type { Conversation, Profile, Tag } from "@/types";
 import { Search, ChevronDown, X, Pin, MailOpen, Mail, Tag as TagIcon } from "lucide-react";
@@ -291,6 +292,14 @@ export function ConversationList({
   // Whether a list was already handed to the parent: a refetch that fails
   // midway must not replace it with fewer rows.
   const hasLoadedListRef = useRef(false);
+  // What the last reads covered, so a resync asks only for what changed.
+  const listReadRef = useRef<ListReadState | null>(null);
+  // Only roles that see every chat can skip the full read, see changesSince.
+  const canLoseChatsRef = useRef(true);
+  useEffect(() => {
+    canLoseChatsRef.current =
+      !accountRole || accountRole === "agent" || accountRole === "community_manager";
+  }, [accountRole]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -316,18 +325,24 @@ export function ConversationList({
         }
       }
 
+      // Coming back to the tab or a reconnect only reads the chats changed
+      // since the last read, not the whole list again.
+      const since = changesSince(listReadRef.current, {
+        canLoseChats: canLoseChatsRef.current,
+        now: Date.now(),
+      });
+
       // Paged by id, not by last_message_at: a chat receiving a message
       // while this runs would jump to a page already read and be lost. The
       // on-screen order doesn't come from here, see `sorted` below.
-      // Several pages at once: each one is slow (row-level checks).
-      const { rows, error } = await fetchAllPages(
-        (from, to) =>
-          supabase
-            .from("conversations")
-            .select(CONVERSATION_SELECT)
-            .order("id")
-            .range(from, to),
-        { isCancelled: () => cancelled, concurrency: 4 },
+      const { rows, error } = await fetchAllById(
+        (afterId, pageSize) => {
+          let query = supabase.from("conversations").select(CONVERSATION_SELECT);
+          if (since) query = query.gte("updated_at", since);
+          if (afterId) query = query.gt("id", afterId);
+          return query.order("id").limit(pageSize);
+        },
+        { isCancelled: () => cancelled },
       );
 
       if (cancelled) return;
@@ -352,7 +367,18 @@ export function ConversationList({
       }
 
       hasLoadedListRef.current = true;
-      onConversationsLoadedRef.current(normalizeConversations(rows), knownAtStart);
+      if (!error) {
+        listReadRef.current = {
+          fullReadAt: since && listReadRef.current ? listReadRef.current.fullReadAt : Date.now(),
+          latestUpdatedAt: latestUpdate(rows, listReadRef.current?.latestUpdatedAt),
+        };
+      }
+      // A changes-only read says nothing about the chats it doesn't bring:
+      // with no known ids, the merge keeps them all.
+      onConversationsLoadedRef.current(
+        normalizeConversations(rows),
+        since ? new Set<string>() : knownAtStart,
+      );
       setLoading(false);
     })();
 
