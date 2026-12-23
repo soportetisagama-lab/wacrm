@@ -47,7 +47,7 @@ import { detectarUbicacion } from './ubicacion'
 
 // ============================================================
 // Envío real de los mensajes de Navidad (24 al 28 de diciembre de 2026).
-// Apagado sin NAVIDAD_ENVIO=1. Solo WhatsApp y solo clientes que
+// Se apaga con NAVIDAD_ENVIO=0. Solo WhatsApp y solo clientes que
 // escribieron desde el 24. Las reglas están en estado.ts.
 //
 // - runNavidadSiToca: cron, envía el mensaje del día, el recordatorio o la
@@ -416,7 +416,7 @@ const g = globalThis as {
   __wacrmNavidad?: { corriendo: boolean; ultima: number; intentos: Map<string, number> }
 }
 
-/** Entrada del cron de flujos. Apagada sin NAVIDAD_ENVIO=1; cada 5 min. Nunca lanza. */
+/** Entrada del cron de flujos. Se apaga con NAVIDAD_ENVIO=0; cada 5 min. Nunca lanza. */
 export async function runNavidadSiToca(db: SupabaseClient, ahora: Date = new Date()): Promise<void> {
   if (!navidadEnCurso(ahora)) return
   const s = (g.__wacrmNavidad ??= { corriendo: false, ultima: 0, intentos: new Map() })
