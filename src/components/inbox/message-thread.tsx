@@ -317,6 +317,9 @@ export function MessageThread({
     setEmbedded(isEmbeddedApp());
   }, []);
   const [loading, setLoading] = useState(false);
+  // The last read of this chat failed: offer a retry, not "no messages yet".
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -478,6 +481,7 @@ export function MessageThread({
 
     (async () => {
       setLoading(true);
+      setLoadFailed(false);
 
       const [{ data, error }, { data: lastCustomerRow }] = await Promise.all([
         supabase
@@ -500,6 +504,7 @@ export function MessageThread({
 
       if (error) {
         console.error('Failed to fetch messages:', error);
+        setLoadFailed(true);
       } else {
         const page = ((data ?? []) as Message[]).reverse();
         // Keep older messages already on screen (a resync, or a chat
@@ -535,7 +540,7 @@ export function MessageThread({
     // the realtime channel reconnects or the tab regains focus —
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
-  }, [conversationId, resyncToken]);
+  }, [conversationId, resyncToken, retryToken]);
 
   // Next page of older messages, prepended. Resolves true when it added
   // any (jumpToMessage keeps calling it until the quoted one shows up).
@@ -1814,6 +1819,17 @@ export function MessageThread({
         {loading && messages.length === 0 ? (
           <div className="flex items-center justify-center py-12">
             <div className="border-primary h-5 w-5 animate-spin rounded-full border-2 border-t-transparent" />
+          </div>
+        ) : loadFailed && messages.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-12">
+            <p className="text-muted-foreground text-sm">{t('messagesLoadFailed')}</p>
+            <button
+              type="button"
+              onClick={() => setRetryToken((n) => n + 1)}
+              className="bg-primary text-primary-foreground rounded-full px-4 py-1.5 text-sm font-medium"
+            >
+              {t('messagesLoadRetry')}
+            </button>
           </div>
         ) : messages.length === 0 && threadCalls.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12">
