@@ -29,6 +29,7 @@ import { writeHandoffBrief } from './handoff-brief'
 import { logAiUsage } from './usage'
 import { loadCustomerMemory } from './learning/memory'
 import { loadLearnedRules } from './learning/rules'
+import { automationAnsweredLastMessage } from './automation-answered'
 import { isAiKeyPaused, isAiOutOfServiceError } from './availability'
 import { notifyAdminsAiUnavailable } from './availability-notify'
 import { NOTA_TRASPASO } from '@/lib/modo-prueba/estado'
@@ -728,26 +729,10 @@ export async function runAutoReplyNow(
     const config = await loadAiConfig(db, accountId)
     if (!config || !config.autoReplyEnabled) return
 
-    // Deterministic, user-configured responders win over the LLM — the
-    // caller already excludes messages a Flow consumed. Message-level
-    // automations (`new_message_received` / `keyword_match` /
-    // `interactive_reply`) are dispatched independently for this same
-    // inbound and may send their own reply, so if the account has any
-    // active one we stand down to avoid double-texting the customer.
-    // `interactive_reply` included since the webhook now also calls
-    // this function for a button/list tap no Flow run was left to
-    // consume — an account with BOTH an active interactive_reply
-    // automation and general auto-reply enabled must not answer it
-    // twice. (Relationship triggers like `first_inbound_message` don't
-    // count — they're not per-message auto-responders.)
-    const { data: autoResponders } = await db
-      .from('automations')
-      .select('id')
-      .eq('account_id', accountId)
-      .eq('is_active', true)
-      .in('trigger_type', ['new_message_received', 'keyword_match', 'interactive_reply'])
-      .limit(1)
-    if (autoResponders && autoResponders.length > 0) return
+    // An automation that already wrote to the customer for this message
+    // wins over the LLM — answering too would double-text them. One that
+    // is merely active but didn't answer never silences the assistant.
+    if (await automationAnsweredLastMessage(db, { accountId, conversationId, contactId })) return
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
