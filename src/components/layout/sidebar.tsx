@@ -13,6 +13,7 @@ import {
   BarChart3,
   Bell,
   Bot,
+  FlaskConical,
   Briefcase,
   ChevronDown,
   Crown,
@@ -154,6 +155,7 @@ const navItems: NavItem[] = [
   { href: '/automations', labelKey: 'automations', icon: Zap, minRole: 'admin' },
   { href: '/flows', labelKey: 'flows', icon: Workflow, beta: true, minRole: 'admin' },
   { href: '/agents', labelKey: 'aiAgents', icon: Bot, roles: ['owner', 'admin', 'community_manager'] },
+  { href: '/probar-bot', labelKey: 'probarBot', icon: FlaskConical, minRole: 'admin' },
 ];
 
 const bottomNavItems: NavItem[] = [
