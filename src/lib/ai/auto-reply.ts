@@ -1,3 +1,4 @@
+import { navidadAtiende, responderNavidad } from '@/lib/navidad/envio'
 import { supabaseAdmin } from './admin-client'
 import {
   assignedAdvisorHasReplied,
@@ -718,6 +719,13 @@ export async function runAutoReplyNow(
   const turnStartedAt = Date.now()
   try {
     const db = supabaseAdmin()
+
+    // Navidad (lib/navidad/envio.ts): del 24 al 28 contesta ella, aunque el
+    // chat tenga asesor: no hay nadie hasta el lunes. Apagado sin NAVIDAD_ENVIO=1.
+    if (await navidadAtiende(db, conversationId, contactId)) {
+      await responderNavidad(db, { accountId, userId: configOwnerUserId, conversationId, contactId })
+      return
+    }
 
     const config = await loadAiConfig(db, accountId)
     if (!config || !config.autoReplyEnabled) return
@@ -1472,6 +1480,13 @@ async function transcribeBeforeBurst(
       return null
     }
     if (isAiKeyPaused(config.apiKey)) return null
+    if (await navidadAtiende(db, args.conversationId, args.contactId)) {
+      return await transcribeInboundAudio(db, {
+        accountId: args.accountId,
+        audio: args.audio,
+        embeddingsApiKey: config.embeddingsApiKey,
+      })
+    }
     const { data: conv } = await db
       .from('conversations')
       .select('assigned_agent_id, ai_reply_count, ai_autoreply_disabled, status')

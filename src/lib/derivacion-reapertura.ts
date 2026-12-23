@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { HORARIO_DERIVACION, NOTA_PLANTILLA_COLA, NOTA_PLANTILLA_REAPERTURA } from '@/lib/derivacion-auto'
 import { diaAnterior, diaSiguiente, fechaLima } from '@/lib/feriados-peru'
+import { navidadEnCurso } from '@/lib/navidad/estado'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { sendTemplateToPhone } from '@/lib/whatsapp/send-template-to-phone'
 import type { MessageTemplate } from '@/types'
@@ -291,6 +292,8 @@ export async function runReaperturaSiToca(db: SupabaseClient, now: Date = new Da
   if (!cfg.activa) return
   const fecha = tocaReapertura(now)
   if (!fecha) return
+  // En Navidad esa plantilla ya la envía lib/navidad (máximo 2 por cliente).
+  if (navidadEnCurso(now)) return
   const s = (g.__wacrmReapertura ??= { corriendo: false, hecha: null, pasadas: {} })
   if (s.corriendo || s.hecha === fecha) return
   s.corriendo = true
