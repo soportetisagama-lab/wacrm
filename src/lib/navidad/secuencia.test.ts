@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
-import { PASOS_NAVIDAD, REGRESO_ASESORES, horaEnvio, simularNavidad, VENTANA_MIN } from './secuencia'
+import {
+  PASOS_NAVIDAD,
+  REGRESO_ASESORES,
+  RESPUESTAS_LIBRES,
+  TEXTO_RECORDATORIO,
+  VENTANA_MIN,
+  horaEnvio,
+  simularNavidad,
+} from './secuencia'
 
 const H = 60
 const D = 24 * H
@@ -10,6 +18,7 @@ describe('mensajes de Navidad', () => {
   it('cumplen los límites de WhatsApp y cada botón tiene emoji y respuesta', () => {
     for (const p of PASOS_NAVIDAD) {
       expect(validateInteractivePayload(p.mensaje)).toEqual({ ok: true })
+      expect(validateInteractivePayload({ ...p.mensaje, body: TEXTO_RECORDATORIO }).ok).toBe(true)
       for (const b of p.mensaje.buttons) {
         expect(b.title).toMatch(/^\p{Extended_Pictographic}/u)
         expect(p.respuestas[b.id]).toBeTruthy()
@@ -19,8 +28,9 @@ describe('mensajes de Navidad', () => {
 })
 
 describe('horaEnvio', () => {
-  it('el 25 usa la hora habitual del cliente entre 1 y 3 p. m.', () => {
-    expect(horaEnvio(1, 14 * H + 30, 14 * H + 30)).toBe(D + 14 * H + 10)
+  it('el 25 sale entre 1 y 3 p. m., con 3 horas de margen si se puede', () => {
+    expect(horaEnvio(1, 14 * H + 30, 14 * H + 30)).toBe(D + 13 * H)
+    expect(horaEnvio(1, 17 * H, 17 * H)).toBe(D + 14 * H)
     expect(horaEnvio(1, 20 * H, 20 * H)).toBe(D + 15 * H)
   })
   it('se adelanta si el chat se cierra antes', () => {
@@ -53,14 +63,49 @@ describe('simularNavidad', () => {
     expect(s.pasoActivo).toBe(3)
     expect(s.eventos.at(-1)).toMatchObject({ tipo: 'mensaje', paso: 3, minuto: s.eventos.at(-2)?.minuto })
   })
-  it('si no responde el plazo, no pregunta el horario', () => {
-    const s = simularNavidad(16 * H, [primeros[0], primeros[1], null])
-    expect(s.pasoActivo).toBeNull()
-    expect(s.eventos.at(-1)?.tipo).toBe('silencio')
+  it('un texto, imagen, audio o sticker también mantiene el chat abierto', () => {
+    for (const l of RESPUESTAS_LIBRES) {
+      const s = simularNavidad(16 * H, [l.id, l.id, l.id, l.id])
+      expect(s.eventos.filter((e) => e.tipo === 'mensaje')).toHaveLength(4)
+      expect(s.cierre).toBeGreaterThan(REGRESO_ASESORES)
+    }
   })
-  it('si no responde el 25, el chat se cierra', () => {
+  it('si no responde, recibe un recordatorio antes del cierre', () => {
     const s = simularNavidad(16 * H, [null])
-    expect(s.eventos.at(-1)?.tipo).toBe('cerrado')
-    expect(s.pasoActivo).toBeNull()
+    expect(s.eventos.at(-1)).toMatchObject({ tipo: 'recordatorio', minuto: D + 15 * H + 30 })
+    expect(s).toMatchObject({ cerrado: false, pasoActivo: 0 })
+    expect(simularNavidad(16 * H, [null, primeros[0]]).pasoActivo).toBe(1)
+  })
+  it('si tampoco responde el recordatorio, se cierra; si responde tarde, se vuelve a abrir', () => {
+    expect(simularNavidad(16 * H, [null, null])).toMatchObject({ cerrado: true, pasoActivo: 0 })
+    expect(simularNavidad(16 * H, [null, null, 'texto'])).toMatchObject({
+      cerrado: false,
+      pasoActivo: 1,
+    })
+  })
+  it('si no responde el plazo, no pregunta el horario hasta que responda', () => {
+    const s = simularNavidad(16 * H, [primeros[0], primeros[1], null])
+    expect(s).toMatchObject({ cerrado: true, pasoActivo: 2 })
+    expect(simularNavidad(16 * H, [primeros[0], primeros[1], null, 'audio']).pasoActivo).toBe(3)
+  })
+  it('en ningún recorrido el bot escribe con el chat cerrado ni retrocede en el tiempo', () => {
+    for (let hora = 0; hora < D; hora += 10) {
+      for (let patron = 0; patron < 256; patron++) {
+        const s = simularNavidad(
+          hora,
+          Array.from({ length: 8 }, (_, b) => (patron & (1 << b) ? 'texto' : null)),
+        )
+        let ultima = hora
+        let previo = hora
+        for (const e of s.eventos) {
+          expect(e.minuto).toBeGreaterThanOrEqual(previo)
+          previo = e.minuto
+          if (e.tipo === 'cliente') ultima = e.minuto
+          if (e.tipo === 'mensaje' || e.tipo === 'recordatorio') {
+            expect(e.minuto).toBeLessThan(ultima + VENTANA_MIN)
+          }
+        }
+      }
+    }
   })
 })

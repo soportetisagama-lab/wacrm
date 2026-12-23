@@ -8,8 +8,9 @@ import { Input } from '@/components/ui/input';
 import {
   minutoAIso,
   PASOS_NAVIDAD,
-  REGRESO_ASESORES,
+  RESPUESTAS_LIBRES,
   simularNavidad,
+  TEXTO_RECORDATORIO,
   type EventoNavidad,
 } from '@/lib/navidad/secuencia';
 import { Burbuja, type MensajePrueba } from './probar-bot-chat';
@@ -59,14 +60,22 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
         media_url: PASOS_NAVIDAD[e.paso].imagen ?? null,
         interactive_payload: PASOS_NAVIDAD[e.paso].mensaje,
       };
+    case 'recordatorio':
+      return {
+        ...base,
+        tipo: 'mensaje',
+        sender_type: 'bot',
+        content_type: 'interactive',
+        interactive_payload: { ...PASOS_NAVIDAD[e.paso].mensaje, body: TEXTO_RECORDATORIO },
+      };
     case 'cliente':
       return {
         ...base,
         tipo: 'mensaje',
         sender_type: 'customer',
-        content_type: 'interactive',
-        content_text: e.boton.title,
-        interactive_reply_id: e.boton.id,
+        content_type: e.botonId ? 'interactive' : 'text',
+        content_text: e.texto,
+        interactive_reply_id: e.botonId,
       };
     case 'respuesta':
       return { ...base, tipo: 'mensaje', sender_type: 'bot', content_text: e.texto };
@@ -75,7 +84,7 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
     case 'cerrado':
       return {
         ...base,
-        content_text: `[Prueba] El chat se cierra el ${fechaHora(e.minuto)} Después solo se le puede escribir con una plantilla aprobada.`,
+        content_text: `[Prueba] ${fechaHora(e.minuto)} Desde aquí no le podemos escribir, pero el mensaje sigue en su WhatsApp. Si responde, el chat se vuelve a abrir 24 horas.`,
       };
   }
 }
@@ -85,18 +94,19 @@ export function ProbarNavidad() {
   const [respuestas, setRespuestas] = useState<(string | null)[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const { eventos, pasoActivo, cierre } = simularNavidad(aMinutos(hora), respuestas);
-  const llegaAbierto = cierre > REGRESO_ASESORES;
+  const { eventos, pasoActivo, cerrado, cierre } = simularNavidad(aMinutos(hora), respuestas);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [respuestas]);
 
+  const responder = (r: string | null) => setRespuestas((prev) => [...prev, r]);
+
   // Los botones de un mensaje ya respondido no hacen nada.
   const tocar = (id: string) => {
     if (pasoActivo === null) return;
     if (!PASOS_NAVIDAD[pasoActivo].mensaje.buttons.some((b) => b.id === id)) return;
-    setRespuestas((prev) => [...prev, id]);
+    responder(id);
   };
 
   return (
@@ -135,7 +145,8 @@ export function ProbarNavidad() {
       <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto bg-muted/30 px-3 py-4 sm:px-6">
         {eventos.map((e, i) => (
           <div key={i} className="space-y-2">
-            {e.tipo === 'mensaje' && !PASOS_NAVIDAD[e.paso].seguimiento && (
+            {((e.tipo === 'mensaje' && !PASOS_NAVIDAD[e.paso].seguimiento) ||
+              e.tipo === 'recordatorio') && (
               <p className="pt-2 text-center text-xs font-medium text-muted-foreground first-letter:uppercase">
                 {fechaHora(e.minuto)}
               </p>
@@ -152,15 +163,24 @@ export function ProbarNavidad() {
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
         <p className="text-sm text-foreground">
           {pasoActivo !== null
-            ? `Toca un botón como cliente. El chat se cierra el ${fechaHora(cierre)}`
-            : llegaAbierto
-              ? `✅ El chat sigue abierto hasta el ${fechaHora(cierre)} El asesor puede escribirle.`
-              : '⚠️ El chat se cierra antes de que vuelvan los asesores.'}
+            ? cerrado
+              ? 'El cliente todavía puede responder y el chat se vuelve a abrir. Pruébalo:'
+              : 'Toca un botón del mensaje o responde con otra cosa. Todo mantiene el chat abierto 24 horas más:'
+            : `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`}
         </p>
         {pasoActivo !== null && (
-          <Button variant="outline" size="sm" onClick={() => setRespuestas((prev) => [...prev, null])}>
-            <MessageCircleOff className="mr-1.5 h-4 w-4" /> El cliente no responde
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {RESPUESTAS_LIBRES.map((l) => (
+              <Button key={l.id} variant="outline" size="sm" onClick={() => responder(l.id)}>
+                {l.title}
+              </Button>
+            ))}
+            {!cerrado && (
+              <Button variant="outline" size="sm" onClick={() => responder(null)}>
+                <MessageCircleOff className="mr-1.5 h-4 w-4" /> No responde
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </div>
