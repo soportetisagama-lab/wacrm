@@ -25,6 +25,8 @@ import { runNightlyLearningIfDue } from '@/lib/ai/learning/nightly'
 import { runColaDerivacionSiToca } from '@/lib/derivacion-auto'
 import { runAperturaCierreSiToca } from '@/lib/xlr8/apertura-cierre'
 import { plantillaAntesDeDerivar, runReaperturaSiToca } from '@/lib/derivacion-reapertura'
+import { runNavidadSiToca } from '@/lib/navidad/envio'
+import { navidadEnCurso } from '@/lib/navidad/estado'
 import { asesorReal } from '@/lib/conversations/perfil-sin-numero'
 import { runLlamadasSiToca } from '@/lib/finde-llamada/llamadas'
 
@@ -151,6 +153,10 @@ async function runFlowsCron(): Promise<Response> {
   // asesor a la hora y escalado a los líderes a los 15 min. Apagado sin
   // FINDE_LLAMADA=1. Fire-and-forget; never throws.
   void runLlamadasSiToca(admin, now)
+
+  // Mensajes de Navidad, 24 al 28 de diciembre (lib/navidad/envio.ts).
+  // Apagados sin NAVIDAD_ENVIO=1. Fire-and-forget; never throws.
+  void runNavidadSiToca(admin, now)
 
   // Pull all currently-active runs along with their parent flow's
   // fallback_policy and the contact's nudge opt-out flag. Both are
@@ -435,9 +441,11 @@ async function maybeSendInactivityNudge(
   // The "@" profile (no-phone chats) never writes: it doesn't count.
   const { data: conv } = await admin
     .from('conversations')
-    .select('assigned_agent_id')
+    .select('assigned_agent_id, channel')
     .eq('id', run.conversation_id)
     .maybeSingle()
+  // En Navidad los recordatorios de WhatsApp los envía lib/navidad.
+  if (navidadEnCurso(now) && (conv?.channel ?? 'whatsapp') === 'whatsapp') return false
   if (await asesorReal(admin, conv?.assigned_agent_id as string | null | undefined)) return false
 
   // Outside business hours a reminder reads odd (at night, on Sunday)
