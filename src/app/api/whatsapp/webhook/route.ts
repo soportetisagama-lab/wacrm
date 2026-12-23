@@ -1958,7 +1958,7 @@ async function processMessage(
     : false
   const phoneMessageConsumed = welcomeStartedFromPhone || handoffDoneFromPhone || derivedFromPhone
 
-  // Navidad (lib/navidad/envio.ts; apagado sin NAVIDAD_ENVIO=1): del 24 al
+  // Navidad (lib/navidad/envio.ts; se apaga con NAVIDAD_ENVIO=0): del 24 al
   // 28 sus botones se contestan aquí y el resto lo contesta su IA, en lugar
   // del menú, las despedidas y las automatizaciones.
   const navidadBoton =

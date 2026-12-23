@@ -149,7 +149,7 @@ async function runFlowsCron(): Promise<Response> {
   void runReaperturaSiToca(admin, now)
 
   // Mensajes de Navidad, 24 al 28 de diciembre (lib/navidad/envio.ts).
-  // Apagados sin NAVIDAD_ENVIO=1. Fire-and-forget; never throws.
+  // Se apagan con NAVIDAD_ENVIO=0. Fire-and-forget; never throws.
   void runNavidadSiToca(admin, now)
 
   // Pull all currently-active runs along with their parent flow's
