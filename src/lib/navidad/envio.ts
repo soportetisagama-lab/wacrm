@@ -26,6 +26,7 @@ import {
   navidadEnCurso,
   PASO_LLAMADA,
   PASO_PROYECTO,
+  pendientes,
   pideBaja,
   PLANTILLAS,
   respuestaBoton,
@@ -89,8 +90,8 @@ interface FilaConversacion {
 }
 
 const CAMPOS =
-  'conversation_id, sender_type, content_type, content_text, template_name, interactive_reply_id, ai_generated, is_sticker, created_at'
-type Fila = FilaMensaje & { conversation_id: string; is_sticker?: boolean | null }
+  'conversation_id, sender_type, content_type, content_text, transcript, template_name, interactive_reply_id, ai_generated, is_sticker, created_at'
+type Fila = FilaMensaje & { conversation_id: string; transcript?: string | null; is_sticker?: boolean | null }
 
 async function leerMensajes(db: SupabaseClient, ids: string[]): Promise<Map<string, Fila[]>> {
   const porChat = new Map<string, Fila[]>()
@@ -228,8 +229,7 @@ export async function navidadAtiende(
   }
 }
 
-function tipoDe(m: Fila | undefined): keyof typeof RESPUESTAS_LIBRES | null {
-  if (!m) return 'texto'
+function tipoDe(m: Fila): keyof typeof RESPUESTAS_LIBRES | null {
   if (m.is_sticker) return 'sticker'
   if (m.content_type === 'image') return 'imagen'
   if (m.content_type === 'audio') return 'audio'
@@ -241,6 +241,8 @@ async function respuestaIa(
   chat: Chat,
   estado: EstadoNavidad,
   ahora: Date,
+  /** Lo pendiente, por si el bot ya escribió algo después. */
+  pendiente: string,
   esImagen: boolean,
 ) {
   try {
@@ -251,7 +253,10 @@ async function respuestaIa(
     const messages = await buildConversationContext(db, chat.conversationId, undefined, {
       includeImages: config.visionEnabled,
     })
-    if (messages.at(-1)?.role !== 'user') return null
+    if (messages.at(-1)?.role !== 'user') {
+      if (!pendiente) return null
+      messages.push({ role: 'user', content: pendiente })
+    }
     const [knowledge, learnedRules, businessInfo] = await Promise.all([
       retrieveKnowledge(db, chat.accountId, config, recentUserMessages(messages, 3)),
       loadLearnedRules(db, chat.accountId),
@@ -294,6 +299,7 @@ async function respuestaIa(
 export async function responderNavidad(
   db: SupabaseClient,
   chat: Chat,
+  opciones: { desde?: number; huerfano?: boolean } = {},
   ahora: Date = new Date(),
 ): Promise<void> {
   try {
@@ -305,13 +311,17 @@ export async function responderNavidad(
     if (delBotHoy.length >= MAX_RESPUESTAS_DIA) return
 
     const estado = leerEstado(filas)
-    const desde = filas.findLastIndex((m) => m.sender_type !== 'customer') + 1
-    const nuevos = filas.slice(desde)
-    const ultimo = nuevos.at(-1)
-    const tipo = tipoDe(ultimo)
+    const nuevos = pendientes(filas, opciones)
+    if (nuevos.length === 0) return
+    const texto = nuevos
+      .map((m) => m.content_text ?? m.transcript ?? '')
+      .filter(Boolean)
+      .join('\n')
+    const tipo = tipoDe(nuevos[nuevos.length - 1])
     // Un archivo o un sticker solo no le dicen nada a la IA.
-    const legible = nuevos.some((m) => ['texto', 'imagen', 'audio'].includes(tipoDe(m) ?? ''))
-    const ia = legible ? await respuestaIa(db, chat, estado, ahora, nuevos.every((m) => tipoDe(m) === 'imagen')) : null
+    // Un audio sin transcripción tampoco.
+    const legible = nuevos.some((m) => tipoDe(m) === 'texto' || tipoDe(m) === 'imagen' || (tipoDe(m) === 'audio' && Boolean(m.transcript)))
+    const ia = legible ? await respuestaIa(db, chat, estado, ahora, texto, nuevos.every((m) => tipoDe(m) === 'imagen')) : null
 
     if (ia) {
       if (estado.provincia && ia.ubicacion && !ia.provincia) {
@@ -328,7 +338,6 @@ export async function responderNavidad(
       return
     }
 
-    const texto = nuevos.map((m) => m.content_text ?? '').join('\n')
     const lugar = detectarUbicacion(texto)
     if (DESPEDIDA_PROVINCIA !== null && (lugar === 'provincia' || (estado.provincia && lugar !== 'lima'))) {
       await enviarTexto(chat, DESPEDIDA_PROVINCIA)
