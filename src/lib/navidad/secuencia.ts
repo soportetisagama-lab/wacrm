@@ -154,7 +154,8 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
  *
  * - 25 y 27: 3 horas antes de la hora habitual del cliente, entre 1 y
  *   3 p. m., para que tenga tiempo de responder.
- * - 26: 15 horas después de su última respuesta, desde las 10 a. m.
+ * - 26: 22 horas después de su última respuesta, entre las 10 a. m. y las
+ *   8 p. m.
  * - Si el chat se cierra antes de esa hora, se adelanta para alcanzarlo;
  *   si se cierra de madrugada, sale a las 8 p. m. del día anterior.
  */
@@ -167,7 +168,7 @@ export function horaEnvio(
   const base = dia * DIA
   const ideal =
     dia === 2
-      ? Math.max(ultimaRespuesta + 15 * HORA, base + 10 * HORA)
+      ? Math.min(Math.max(ultimaRespuesta + 22 * HORA, base + 10 * HORA), base + HORA_NOCHE)
       : base + Math.min(Math.max(horaHabitual - 3 * HORA, 13 * HORA), 15 * HORA)
   const limite = ultimaRespuesta + VENTANA_MIN - MARGEN_MIN
   const envio = Math.min(ideal, limite)

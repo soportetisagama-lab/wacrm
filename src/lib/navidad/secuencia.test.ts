@@ -51,9 +51,10 @@ describe('horaEnvio', () => {
   it('sale la noche anterior si el chat se cierra de madrugada', () => {
     expect(horaEnvio(1, 6 * H, 6 * H)).toBe(20 * H)
   })
-  it('el 26 sale 15 horas después, nunca antes de las 10 a. m.', () => {
-    expect(horaEnvio(2, D + 14 * H, 14 * H)).toBe(2 * D + 10 * H)
-    expect(horaEnvio(2, D + 21 * H, 14 * H)).toBe(2 * D + 12 * H)
+  it('el 26 sale 22 horas después, entre las 10 a. m. y las 8 p. m.', () => {
+    expect(horaEnvio(2, D + 14 * H, 14 * H)).toBe(2 * D + 12 * H)
+    expect(horaEnvio(2, D + 11 * H, 14 * H)).toBe(2 * D + 10 * H)
+    expect(horaEnvio(2, D + 23 * H, 14 * H)).toBe(2 * D + 20 * H)
   })
 })
 
