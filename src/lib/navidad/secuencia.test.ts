@@ -39,7 +39,7 @@ describe('simularNavidad', () => {
   it('si escribió el 24 desde las 9 a. m. y responde siempre, el chat llega abierto al lunes', () => {
     for (let hora = 9 * H; hora < D; hora++) {
       const s = simularNavidad(hora, primeros)
-      expect(s.eventos.filter((e) => e.tipo === 'mensaje')).toHaveLength(3)
+      expect(s.eventos.filter((e) => e.tipo === 'mensaje')).toHaveLength(4)
       expect(s.cierre).toBeGreaterThan(REGRESO_ASESORES)
       let ultima = hora
       for (const e of s.eventos) {
@@ -47,6 +47,16 @@ describe('simularNavidad', () => {
         if (e.tipo === 'cliente') ultima = e.minuto
       }
     }
+  })
+  it('el domingo pregunta el horario de llamada apenas responde el plazo', () => {
+    const s = simularNavidad(16 * H, primeros.slice(0, 3))
+    expect(s.pasoActivo).toBe(3)
+    expect(s.eventos.at(-1)).toMatchObject({ tipo: 'mensaje', paso: 3, minuto: s.eventos.at(-2)?.minuto })
+  })
+  it('si no responde el plazo, no pregunta el horario', () => {
+    const s = simularNavidad(16 * H, [primeros[0], primeros[1], null])
+    expect(s.pasoActivo).toBeNull()
+    expect(s.eventos.at(-1)?.tipo).toBe('silencio')
   })
   it('si no responde el 25, el chat se cierra', () => {
     const s = simularNavidad(16 * H, [null])

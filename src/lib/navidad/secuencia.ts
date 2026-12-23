@@ -28,6 +28,8 @@ export const REGRESO_ASESORES = 4 * DIA + 8 * HORA
 export interface PasoNavidad {
   /** Días desde el 24 de diciembre. */
   dia: number
+  /** Sale enseguida, después de responder el paso anterior (sin respuesta, no sale). */
+  seguimiento?: true
   /** Imagen que va arriba del texto. */
   imagen?: string
   mensaje: InteractiveButtonsPayload
@@ -93,11 +95,34 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
     },
     respuestas: {
       nav27_pronto:
-        '🎅 ¡Perfecto! Un asesor te atenderá desde el lunes 28 de diciembre para avanzar con tu proyecto. 🎁',
+        '🎅 ¡Perfecto! Tendremos todo listo para avanzar con tu proyecto. 🎁',
       nav27_enero:
-        '🎄 ¡Enero es un gran momento para empezar! Un asesor te atenderá desde el lunes 28 de diciembre para planificarlo contigo. 🎆',
+        '🎄 ¡Enero es un gran momento para empezar! Lo planificaremos contigo. 🎆',
       nav27_luego:
-        '⭐ ¡Sin problema! Un asesor te atenderá desde el lunes 28 de diciembre y te orientará para cuando lo decidas. 🎄',
+        '⭐ ¡Sin problema! Te orientaremos para cuando lo decidas. 🎄',
+    },
+  },
+  {
+    // Horarios dentro de la atención del lunes (08:00–17:00, sin el almuerzo).
+    dia: 3,
+    seguimiento: true,
+    mensaje: {
+      kind: 'buttons',
+      body:
+        '📞 Uno de nuestros asesores especializados te llamará el lunes 28 de diciembre. 🎄\n\n¿En qué horario estás disponible? 🎁',
+      buttons: [
+        { id: 'nav27_llamar_8', title: '🎅 De 8 a 10 a. m.' },
+        { id: 'nav27_llamar_10', title: '🎄 De 10 a 12 m.' },
+        { id: 'nav27_llamar_14', title: '⭐ De 2 a 5 p. m.' },
+      ],
+    },
+    respuestas: {
+      nav27_llamar_8:
+        '🎅 ¡Listo! Te llamaremos el lunes 28 de diciembre, de 8 a 10 a. m. ¡Felices fiestas! 🎄',
+      nav27_llamar_10:
+        '🎄 ¡Listo! Te llamaremos el lunes 28 de diciembre, de 10 a 12 m. ¡Felices fiestas! 🎁',
+      nav27_llamar_14:
+        '⭐ ¡Listo! Te llamaremos el lunes 28 de diciembre, de 2 a 5 p. m. ¡Felices fiestas! 🎄',
     },
   },
 ]
@@ -159,7 +184,10 @@ export function simularNavidad(
   let envioAnterior: number | null = null
   for (const [i, paso] of PASOS_NAVIDAD.entries()) {
     const cierre = ultima + VENTANA_MIN
-    const envio = horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
+    if (paso.seguimiento && respuestas[i - 1] === null) continue
+    const envio = paso.seguimiento
+      ? ultima
+      : horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
     if (envio === null) {
       eventos.push({ tipo: 'cerrado', minuto: cierre })
       return { eventos, pasoActivo: null, cierre }

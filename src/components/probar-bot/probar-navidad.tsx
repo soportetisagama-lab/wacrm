@@ -135,7 +135,7 @@ export function ProbarNavidad() {
       <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto bg-muted/30 px-3 py-4 sm:px-6">
         {eventos.map((e, i) => (
           <div key={i} className="space-y-2">
-            {e.tipo === 'mensaje' && (
+            {e.tipo === 'mensaje' && !PASOS_NAVIDAD[e.paso].seguimiento && (
               <p className="pt-2 text-center text-xs font-medium text-muted-foreground first-letter:uppercase">
                 {fechaHora(e.minuto)}
               </p>
