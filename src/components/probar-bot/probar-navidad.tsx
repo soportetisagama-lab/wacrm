@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { FastForward, ImageIcon, MessageCircleOff, Mic, Paperclip, RotateCcw, Send, Smile, Square, TreePine } from 'lucide-react';
+import { ImageIcon, MessageCircleOff, Mic, Paperclip, RotateCcw, Send, Smile, Square, TreePine } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
+  diaActual,
+  irAlDia,
+  MENSAJE_24,
   minutoAIso,
   PASOS_NAVIDAD,
   simularNavidad,
@@ -33,6 +36,13 @@ function fechaHora(minuto: number): string {
     minute: '2-digit',
   });
 }
+
+const DIAS = [
+  { dia: 24, nombre: 'Jue 24' },
+  { dia: 25, nombre: 'Vie 25' },
+  { dia: 26, nombre: 'Sáb 26' },
+  { dia: 27, nombre: 'Dom 27' },
+];
 
 function aMinutos(hora: string): number {
   const [h, m] = hora.split(':').map(Number);
@@ -69,6 +79,14 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
         content_type: PASOS_NAVIDAD[e.paso].imagen ? 'image' : 'interactive',
         media_url: PASOS_NAVIDAD[e.paso].imagen ?? null,
         interactive_payload: PASOS_NAVIDAD[e.paso].mensaje,
+      };
+    case 'pregunta24':
+      return {
+        ...base,
+        tipo: 'mensaje',
+        sender_type: 'bot',
+        content_type: 'interactive',
+        interactive_payload: MENSAJE_24,
       };
     case 'recordatorio':
       return {
@@ -117,7 +135,9 @@ export function ProbarNavidad() {
   /** Archivos abiertos en el navegador, para liberarlos al reiniciar o salir. */
   const urls = useRef<string[]>([]);
 
-  const { eventos, fase, paso, cierre, llegaAlLunes } = simularNavidad(aMinutos(hora), acciones);
+  const inicio = aMinutos(hora);
+  const { eventos, fase, paso, cierre, llegaAlLunes } = simularNavidad(inicio, acciones);
+  const hoy = diaActual(acciones, inicio);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -145,13 +165,15 @@ export function ProbarNavidad() {
 
   // Solo responden los botones del último mensaje.
   const tocar = (id: string) => {
-    if (PASOS_NAVIDAD[paso].mensaje.buttons.some((b) => b.id === id)) agregar(id);
+    const { buttons } = paso === null ? MENSAJE_24 : PASOS_NAVIDAD[paso].mensaje;
+    if (buttons.some((b) => b.id === id)) agregar(id);
   };
 
   const aviso = {
+    inicio: 'Es 24 de diciembre. Escribe el primer mensaje como cliente y después cambia de día arriba.',
     esperando: 'Toca un botón o escribe lo que quieras: todo mantiene el chat abierto 24 horas más.',
-    cerrado: 'El chat se cerró. Escribe como cliente y se vuelve a abrir.',
-    respondio: `✅ Chat abierto hasta el ${fechaHora(cierre)} Puedes escribir más o pasar al siguiente mensaje.`,
+    cerrado: 'El chat se cerró porque el cliente no respondió. Escribe como cliente y se vuelve a abrir.',
+    respondio: `✅ Chat abierto hasta el ${fechaHora(cierre)} Puedes escribir más o cambiar de día arriba.`,
     fin: llegaAlLunes
       ? `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`
       : `⚠️ El chat se cierra antes de que vuelvan los asesores: ${fechaHora(cierre)} Si el cliente vuelve a escribir, se abre otra vez.`,
@@ -165,13 +187,13 @@ export function ProbarNavidad() {
             <TreePine className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">Mensajes del 25 al 27 de diciembre</p>
+            <p className="text-sm font-semibold text-foreground">Mensajes del 24 al 27 de diciembre</p>
             <p className="text-xs text-muted-foreground">Modo prueba: nada sale por WhatsApp</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="navidad-hora" className="text-xs text-muted-foreground">
-            El cliente escribió el 24 a las
+            El cliente escribe el 24 a las
           </label>
           <Input
             id="navidad-hora"
@@ -190,10 +212,33 @@ export function ProbarNavidad() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2" role="group" aria-label="Día de la prueba">
+        {DIAS.map(({ dia, nombre }) => (
+          <Button
+            key={dia}
+            size="sm"
+            variant={dia === hoy ? 'default' : 'outline'}
+            aria-pressed={dia === hoy}
+            disabled={fase === 'inicio' && dia !== hoy}
+            onClick={() => dia !== hoy && setAcciones((prev) => irAlDia(prev, inicio, dia))}
+          >
+            {nombre}
+          </Button>
+        ))}
+      </div>
+
       <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto bg-muted/30 px-3 py-4 sm:px-6">
+        {fase === 'inicio' && (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+            <TreePine className="h-8 w-8 text-primary" />
+            <p className="font-medium text-foreground">Jueves 24 de diciembre: chat abierto</p>
+            <p>Escribe abajo como si fueras el cliente.</p>
+          </div>
+        )}
         {eventos.map((e, i) => (
           <div key={i} className="space-y-2">
-            {((e.tipo === 'mensaje' && !PASOS_NAVIDAD[e.paso].seguimiento) ||
+            {(i === 0 ||
+              (e.tipo === 'mensaje' && !PASOS_NAVIDAD[e.paso].seguimiento) ||
               e.tipo === 'recordatorio') && (
               <p className="pt-2 text-center text-xs font-medium text-muted-foreground first-letter:uppercase">
                 {fechaHora(e.minuto)}
@@ -214,11 +259,6 @@ export function ProbarNavidad() {
           {fase === 'esperando' && (
             <Button variant="outline" size="sm" onClick={() => agregar(null)}>
               <MessageCircleOff className="mr-1.5 h-4 w-4" /> No responde
-            </Button>
-          )}
-          {fase === 'respondio' && (
-            <Button size="sm" onClick={() => agregar(null)}>
-              <FastForward className="mr-1.5 h-4 w-4" /> Siguiente mensaje
             </Button>
           )}
         </div>

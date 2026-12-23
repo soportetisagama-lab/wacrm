@@ -37,6 +37,28 @@ export interface PasoNavidad {
   respuestas: Record<string, string>
 }
 
+/** Respuesta del bot a todo lo que escriba el cliente el 24, hasta saber dónde está. */
+export const MENSAJE_24: InteractiveButtonsPayload = {
+  kind: 'buttons',
+  body:
+    '🎄 ¡Gracias por escribirnos! Un asesor especializado estará disponible el lunes 28 de diciembre. 🎅\n\nCuéntanos, ¿estás en Lima o en provincia? 🎁',
+  buttons: [
+    { id: 'nav24_lima', title: '🎄 Lima' },
+    { id: 'nav24_provincia', title: '🎁 Provincia' },
+  ],
+}
+
+const RESPUESTAS_24: Record<string, string> = {
+  nav24_lima:
+    '🎄 ¡Gracias! Anotamos que estás en Lima. Un asesor especializado estará disponible el lunes 28 de diciembre. 🎅',
+  nav24_provincia:
+    '🎁 ¡Gracias! Anotamos que estás en provincia. Cuéntanos en qué ciudad. Un asesor especializado estará disponible el lunes 28 de diciembre. 🎅',
+}
+
+/** Resto del 24, cuando el cliente ya dijo dónde está. */
+const OTRA_RESPUESTA_24 =
+  '🎄 ¡Gracias por escribirnos! Un asesor especializado estará disponible el lunes 28 de diciembre. 🎅'
+
 export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
   {
     dia: 1,
@@ -187,6 +209,8 @@ export const TEXTO_RECORDATORIO =
   '🎄 ¡Hola! Seguimos aquí para ayudarte. 🎁\n\nToca una opción y dejaremos todo listo para tu asesor especializado. 🎅'
 
 export type EventoNavidad =
+  /** Respuesta con botones del 24. */
+  | { tipo: 'pregunta24'; minuto: number }
   | { tipo: 'mensaje'; minuto: number; paso: number }
   /** Repite los botones del paso a quien no respondió, antes del cierre. */
   | { tipo: 'recordatorio'; minuto: number; paso: number }
@@ -197,18 +221,19 @@ export type EventoNavidad =
   | { tipo: 'cerrado'; minuto: number }
 
 /**
+ * - inicio: el 24, el cliente todavía no escribe.
  * - esperando: el cliente aún no responde el último mensaje.
  * - cerrado: no se le puede escribir hasta que responda.
  * - respondio: ya respondió; puede escribir más o pasar al siguiente mensaje.
  * - fin: respondió todo o ya no quedan mensajes; todavía puede escribir más.
  */
-export type FaseNavidad = 'esperando' | 'cerrado' | 'respondio' | 'fin'
+export type FaseNavidad = 'inicio' | 'esperando' | 'cerrado' | 'respondio' | 'fin'
 
 export interface SimulacionNavidad {
   eventos: EventoNavidad[]
   fase: FaseNavidad
-  /** Último paso enviado: sus botones se pueden tocar. */
-  paso: number
+  /** Último paso enviado (sus botones se pueden tocar), o null si aún es el 24. */
+  paso: number | null
   /** Hasta cuándo se le puede escribir sin plantilla. */
   cierre: number
   /** True si el chat sigue abierto cuando vuelven los asesores. */
@@ -230,26 +255,26 @@ export function horaRecordatorio(envio: number, cierre: number): number | null {
 }
 
 /**
- * Recorre la secuencia para un cliente que escribió por última vez el 24
- * a `horaHabitual`, aplicando en orden lo que hace el cliente.
+ * Recorre la secuencia desde el 24, cuando el cliente escribe por primera
+ * vez a las `horaInicio`, aplicando en orden lo que hace.
  */
 export function simularNavidad(
-  horaHabitual: number,
+  horaInicio: number,
   acciones: readonly AccionCliente[],
 ): SimulacionNavidad {
   const eventos: EventoNavidad[] = []
   const cola = [...acciones]
-  let ultima = horaHabitual
+  let ultima = horaInicio
   let envioAnterior: number | null = null
   let respondio = false
-  let pasoActual = 0
+  let pasoActual: number | null = null
 
   const estado = (fase: FaseNavidad): SimulacionNavidad => {
     const cierre = ultima + VENTANA_MIN
     return { eventos, fase, paso: pasoActual, cierre, llegaAlLunes: cierre > REGRESO_ASESORES }
   }
   const recibir = (accion: string | MensajeLibre, minuto: number, primero: boolean) => {
-    const paso = PASOS_NAVIDAD[pasoActual]
+    const paso = PASOS_NAVIDAD[pasoActual ?? 0]
     if (typeof accion === 'string') {
       const boton = paso.mensaje.buttons.find((b) => b.id === accion)
       if (!boton) return
@@ -263,6 +288,37 @@ export function simularNavidad(
     ultima = minuto
     respondio = true
   }
+
+  // El 24: chat abierto, el cliente escribe lo que quiera.
+  let escribio = false
+  let ubicacion = false
+  while (cola.length > 0) {
+    const accion = cola.shift() ?? null
+    if (accion === null) {
+      if (escribio) break
+      continue
+    }
+    const minuto = escribio ? ultima + 1 : ultima
+    if (typeof accion === 'string') {
+      const boton = MENSAJE_24.buttons.find((b) => b.id === accion)
+      if (!boton || !escribio) continue
+      ubicacion = true
+      eventos.push({ tipo: 'cliente', minuto, boton })
+      eventos.push({ tipo: 'respuesta', minuto, texto: RESPUESTAS_24[boton.id] })
+    } else {
+      eventos.push({ tipo: 'libre', minuto, mensaje: accion })
+      eventos.push(
+        ubicacion
+          ? { tipo: 'respuesta', minuto, texto: OTRA_RESPUESTA_24 }
+          : { tipo: 'pregunta24', minuto },
+      )
+    }
+    ultima = minuto
+    escribio = true
+  }
+  if (!escribio) return estado('inicio')
+  if (cola.length === 0 && acciones.at(-1) !== null) return estado('respondio')
+  const horaHabitual = ultima
 
   for (const [i, paso] of PASOS_NAVIDAD.entries()) {
     if (paso.seguimiento && !respondio) continue
@@ -322,6 +378,32 @@ export function simularNavidad(
   // Ya no quedan mensajes por enviar: solo sigue lo que el cliente escriba.
   for (const accion of cola) if (accion !== null) recibir(accion, ultima + 1, false)
   return estado('fin')
+}
+
+/** Día de diciembre en que está la prueba. */
+export function diaActual(acciones: readonly AccionCliente[], horaInicio: number): number {
+  const { paso } = simularNavidad(horaInicio, acciones)
+  return paso === null ? 24 : 24 + PASOS_NAVIDAD[paso].dia
+}
+
+/**
+ * Acciones para llevar la prueba a otro día. Hacia adelante deja pasar el
+ * tiempo (se detiene si el chat se cierra); hacia atrás borra lo posterior.
+ */
+export function irAlDia(
+  acciones: readonly AccionCliente[],
+  horaInicio: number,
+  dia: number,
+): AccionCliente[] {
+  const out = [...acciones]
+  while (out.length > 0 && diaActual(out, horaInicio) > dia) out.pop()
+  // Cada día usa como máximo dos silencios (mensaje y recordatorio).
+  for (let n = 0; n < 10 && diaActual(out, horaInicio) < dia; n++) {
+    const { fase } = simularNavidad(horaInicio, out)
+    if (fase === 'inicio' || fase === 'cerrado' || fase === 'fin') break
+    out.push(null)
+  }
+  return out
 }
 
 /** Instante real (ISO) de un minuto de la secuencia. */
