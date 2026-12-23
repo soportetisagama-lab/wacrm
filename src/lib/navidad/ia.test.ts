@@ -19,6 +19,8 @@ describe('daMonto', () => {
     'El precio es aproximadamente unos 1500',
     'El precio es de 1,500',
     'Tienes 10% menos',
+    'Cuesta 90',
+    'Está en 1500',
   ])('bloquea: %s', (t) => expect(daMonto(t)).toBe(true))
 
   it.each([
@@ -30,6 +32,10 @@ describe('daMonto', () => {
     'El precio lo confirma tu asesor el lunes 28.',
     'Estamos en Av. Los Pinos s/n, Lima.',
     '¿Es para un solo local?',
+    'Hacemos mesas desde 1200 mm.',
+    '100% de calidad garantizada.',
+    'Estará en 2027.',
+    'La mesa sale en 15 días.',
   ])('deja pasar: %s', (t) => expect(daMonto(t)).toBe(false))
 
   it('no bloquea los mensajes de la casa', () => {

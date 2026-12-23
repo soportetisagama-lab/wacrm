@@ -9,7 +9,13 @@ import { MENSAJE_24, PASOS_NAVIDAD } from './secuencia'
 const LIMA = '[[LIMA]]'
 const PROVINCIA = '[[PROVINCIA]]'
 
-export function contextoNavidad(paso: number | null, ubicacionConocida: boolean): string {
+export function contextoNavidad(
+  paso: number | null,
+  ubicacionConocida: boolean,
+  // Solo la usa Castor, que no atiende provincia.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _provincia = false,
+): string {
   const partes = [
     'Holiday period (overrides any conflicting instruction above):',
     'No advisor is available from December 24 to 27, 2026. They are back on Monday, December 28, 2026, from 8:00 a.m. Never say an advisor will write or call before that date, and never say you are transferring the chat now. If the customer asks for an advisor, tell them one will attend them on Monday, December 28.',
@@ -18,7 +24,7 @@ export function contextoNavidad(paso: number | null, ubicacionConocida: boolean)
   ]
   if (paso === null) {
     partes.push(
-      'Today is December 24. In this reply also thank them for writing and say that a specialized advisor ("un asesor especializado") will be available on Monday, December 28.',
+      'In this reply also thank them for writing and say that a specialized advisor ("un asesor especializado") will be available on Monday, December 28.',
       ubicacionConocida
         ? 'You already know whether they are in Lima or in a province: do not ask again.'
         : `You do not know yet whether the customer is in Lima or in a province. If this message tells you (including by naming a city or district), acknowledge it, do not ask again, and add the marker ${LIMA} or ${PROVINCIA} at the very end. Otherwise make this your only question, at the end: "¿Estás en Lima o en provincia?". Buttons with "${MENSAJE_24.buttons.map((b) => b.title).join('" and "')}" are shown below your message automatically.`,
@@ -36,15 +42,21 @@ export interface RespuestaIa {
   texto: string
   /** El cliente dijo si está en Lima o en provincia. */
   ubicacion: boolean
+  /** Se le despidió por estar en provincia (solo Castor). */
+  provincia?: boolean
 }
 
 /** Moneda: se bloquea aunque el monto venga en letras ("dos mil soles"). */
 const MONEDA_RE =
-  /(?<![a-záéíóúñ])s\s*\/\s*\.?\s*(?!n\b)|\$|€|\b(?:soles|sol|lucas|d[oó]lar(?:es)?|usd|pen)\b|%|\bpor\s*ciento\b/i
+  /(?<![a-záéíóúñ])s\s*\/\s*\.?\s*(?!n\b)|\$|€|\b(?:soles|sol|lucas|d[oó]lar(?:es)?|usd|pen)\b|(?<!\b100\s*)%|\bpor\s*ciento\b/i
 
 /** Cifra de 3 o más dígitos (o "mil", "cientos") poco después de una palabra de precio. */
 const PRECIO_CON_CIFRA_RE =
-  /\b(?:cuestan?|costar[ií]an?|costar[aá]n?|cost[oó]s?|precios?|salen?|valen?|desde|inversi[oó]n|total|tarifas?|presupuesto|cotizaci[oó]n(?:es)?)(?![a-záéíóúñ])[^.?!\n]{0,60}?(?:\b(?!20[23]\d\b)\d(?:[.,]?\d){2,}(?!\s*(?:mm|cm|m|m2|m²|mts?|metros?|litros?|lts?|l|kg|kilos?|w|watts?|personas|platos)\b)|\b(?:mil|cien|cientos|doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos)\b)/i
+  /\b(?:cuestan?|costar[ií]an?|costar[aá]n?|cost[oó]s?|precios?|salen?|valen?|desde|inversi[oó]n|total|tarifas?|presupuesto|cotizaci[oó]n(?:es)?)(?![a-záéíóúñ])[^.?!\n]{0,60}?(?:\b(?!20[23]\d\b)\d(?:[.,]?\d){2,}(?![\d.,]*\d)(?!\s*(?:mm|cm|m|m2|m²|mts?|metros?|litros?|lts?|l|kg|kilos?|w|watts?|personas|platos)\b)|\b(?:mil|cien|cientos|doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos)\b)/i
+
+/** "Cuesta 90" o "está en 1500": el verbo basta aunque la cifra sea corta. */
+const VERBO_CON_CIFRA_RE =
+  /\b(?:(?:cuestan?|costar[ií]an?|costar[aá]n?|valen?|salen?)\s+(?:(?:a|en|unos|unas|como|solo|aproximadamente|desde)\s+){0,2}\d{2,}|est[aá]n?\s+(?:a|en)\s+(?!20[23]\d\b)\d{3,})(?![\d.,]*\d)(?!\s*(?:mm|cm|m|m2|m²|mts?|metros?|litros?|lts?|l|kg|kilos?|w|watts?|personas|platos|d[ií]as)\b)/i
 
 /**
  * Un monto, no la palabra: "un asesor preparará tu cotización" o "en 2027"
@@ -52,11 +64,12 @@ const PRECIO_CON_CIFRA_RE =
  */
 export function daMonto(texto: string): boolean {
   const limpio = texto.replace(/[*_~]/g, '')
-  return MONEDA_RE.test(limpio) || PRECIO_CON_CIFRA_RE.test(limpio)
+  return MONEDA_RE.test(limpio) || PRECIO_CON_CIFRA_RE.test(limpio) || VERBO_CON_CIFRA_RE.test(limpio)
 }
 
 /** Limpia las marcas internas. Null si no queda texto o si da un monto. */
-export function leerRespuestaIa(crudo: string): RespuestaIa | null {
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function leerRespuestaIa(crudo: string, _yaEnProvincia = false): RespuestaIa | null {
   const ubicacion = crudo.includes(LIMA) || crudo.includes(PROVINCIA)
   const texto = crudo
     .replace(/\[\[[^\]]*\]\]/g, '')
