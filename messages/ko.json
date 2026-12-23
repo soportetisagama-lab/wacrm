@@ -414,6 +414,8 @@
       "noticeFailed": "이 채팅에서 고객에게 알리지 못했습니다(24시간 창이 만료되었을 수 있음). 다른 라인은 메시지를 보냈습니다."
     },
     "messageThread": {
+      "messagesLoadFailed": "메시지를 불러오지 못했습니다.",
+      "messagesLoadRetry": "다시 시도",
       "backToConversations": "대화 목록으로 돌아가기",
       "hideContactPanel": "연락처 패널 숨기기",
       "showContactPanel": "연락처 패널 표시",
