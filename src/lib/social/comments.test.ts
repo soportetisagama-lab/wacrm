@@ -22,6 +22,17 @@ vi.mock('./graph', () => {
   }
 })
 
+const asignarPerfilSinNumero = vi.fn()
+const derivacionConfigurada = vi.fn()
+vi.mock('@/lib/conversations/perfil-sin-numero', async (orig) => ({
+  ...(await orig<typeof import('@/lib/conversations/perfil-sin-numero')>()),
+  asignarPerfilSinNumero: (...a: unknown[]) => asignarPerfilSinNumero(...a),
+}))
+vi.mock('@/lib/derivacion-auto', async (orig) => ({
+  ...(await orig<typeof import('@/lib/derivacion-auto')>()),
+  derivacionConfigurada: () => derivacionConfigurada(),
+}))
+
 import { fakeDb } from '@/lib/ai/learning/fake-db.testutil'
 import { encrypt } from '@/lib/whatsapp/encryption'
 import {
@@ -68,6 +79,8 @@ function comment(overrides: Partial<SocialCommentEvent> = {}): SocialCommentEven
 }
 
 beforeEach(() => {
+  asignarPerfilSinNumero.mockReset().mockResolvedValue(true)
+  derivacionConfigurada.mockReset().mockReturnValue(true)
   replyToComment.mockResolvedValue('reply-1')
   sendPrivateReply.mockResolvedValue({ messageId: 'mid-1', recipientId: 'PSID-9' })
   fetchSocialProfile.mockResolvedValue({ name: 'Ana Pérez', username: null, avatarUrl: null })
@@ -160,6 +173,30 @@ describe('processSocialComment', () => {
     await processSocialComment(old.db, comment(ig), NOW)
     expect(old.tables.contacts).toHaveLength(1)
     expect(old.tables.contacts[0].channel_username).toBe('ana.p')
+  })
+
+  it('sends the commenter without a number to the "@" profile before they answer', async () => {
+    const { db, tables } = fakeDb({ social_channel_configs: [cfg()], contacts: [{ id: 'contact-1', account_id: 'acct-1', channel: 'messenger', channel_user_id: 'PSID-9', phone: null, contact_phone: null }] })
+    await processSocialComment(db, comment(), NOW)
+    expect(asignarPerfilSinNumero).toHaveBeenCalledWith(db, {
+      accountId: 'acct-1',
+      conversationId: tables.conversations[0].id,
+    })
+  })
+
+  it.each([
+    ['the number is on file', '987654321', null, true],
+    ['the chat has an advisor', null, 'agent-1', true],
+    ['the derivation is not configured', null, null, false],
+  ])('does not send it to "@" when %s', async (_why, contact_phone, assigned_agent_id, configured) => {
+    derivacionConfigurada.mockReturnValue(configured)
+    const { db } = fakeDb({
+      social_channel_configs: [cfg()],
+      contacts: [{ id: 'contact-1', account_id: 'acct-1', channel: 'messenger', channel_user_id: 'PSID-9', phone: null, contact_phone }],
+      conversations: [{ id: 'conv-1', account_id: 'acct-1', contact_id: 'contact-1', assigned_agent_id, ai_handoff_summary: null, created_at: '2026-10-01T00:00:00Z' }],
+    })
+    await processSocialComment(db, comment(), NOW)
+    expect(asignarPerfilSinNumero).not.toHaveBeenCalled()
   })
 
   it('stores the private reply in the commenter conversation and waits for the number', async () => {
