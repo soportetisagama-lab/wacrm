@@ -30,6 +30,8 @@ export interface PasoNavidad {
   dia: number
   /** Sale enseguida, después de responder el paso anterior (sin respuesta, no sale). */
   seguimiento?: true
+  /** Con el chat cerrado sale como plantilla (con costo). Máximo 2 por cliente: 25 y 27. */
+  plantilla?: true
   /** Imagen que va arriba del texto. */
   imagen?: string
   mensaje: InteractiveButtonsPayload
@@ -62,6 +64,7 @@ const OTRA_RESPUESTA_24 =
 export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
   {
     dia: 1,
+    plantilla: true,
     imagen: '/branding/navidad-2026.jpg',
     mensaje: {
       kind: 'buttons',
@@ -105,6 +108,7 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
   },
   {
     dia: 3,
+    plantilla: true,
     mensaje: {
       kind: 'buttons',
       body:
@@ -149,6 +153,23 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
   },
 ]
 
+/** Hora de envío del 25 y el 27, en minutos del día. */
+function horaPreferida(horaHabitual: number): number {
+  return Math.min(Math.max(horaHabitual - 3 * HORA, 13 * HORA), 15 * HORA)
+}
+
+/** Los botones de una plantilla no llevan emojis (regla de Meta). */
+export function mensajePlantilla(paso: number): InteractiveButtonsPayload {
+  const { mensaje } = PASOS_NAVIDAD[paso]
+  return {
+    ...mensaje,
+    buttons: mensaje.buttons.map((b) => ({
+      ...b,
+      title: b.title.replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').trim(),
+    })),
+  }
+}
+
 /**
  * Cuándo enviar el mensaje de un paso, o null si el chat ya se habrá cerrado.
  *
@@ -169,7 +190,7 @@ export function horaEnvio(
   const ideal =
     dia === 2
       ? Math.min(Math.max(ultimaRespuesta + 22 * HORA, base + 10 * HORA), base + HORA_NOCHE)
-      : base + Math.min(Math.max(horaHabitual - 3 * HORA, 13 * HORA), 15 * HORA)
+      : base + horaPreferida(horaHabitual)
   const limite = ultimaRespuesta + VENTANA_MIN - MARGEN_MIN
   const envio = Math.min(ideal, limite)
   if (envio >= base + HORA_MINIMA) return envio
@@ -228,6 +249,10 @@ export type EventoNavidad =
   /** Respuesta con botones del 24. */
   | { tipo: 'pregunta24'; minuto: number; texto: string; ia: boolean }
   | { tipo: 'mensaje'; minuto: number; paso: number }
+  /** El mensaje del día como plantilla, porque el chat está cerrado. */
+  | { tipo: 'plantilla'; minuto: number; paso: number }
+  /** Chat cerrado en un día sin plantilla. */
+  | { tipo: 'sinEnvio'; minuto: number }
   /** Repite los botones del paso a quien no respondió, antes del cierre. */
   | { tipo: 'recordatorio'; minuto: number; paso: number }
   | { tipo: 'cliente'; minuto: number; boton: { id: string; title: string } }
@@ -241,16 +266,19 @@ export type EventoNavidad =
  * - pensando: la IA prepara la respuesta al último mensaje.
  * - esperando: el cliente aún no responde el último mensaje.
  * - cerrado: no se le puede escribir hasta que responda.
+ * - plantilla: el chat está cerrado, pero le llegó la plantilla del día.
  * - respondio: ya respondió; puede escribir más o pasar al siguiente mensaje.
  * - fin: respondió todo o ya no quedan mensajes; todavía puede escribir más.
  */
-export type FaseNavidad = 'inicio' | 'pensando' | 'esperando' | 'cerrado' | 'respondio' | 'fin'
+export type FaseNavidad = 'inicio' | 'pensando' | 'esperando' | 'cerrado' | 'plantilla' | 'respondio' | 'fin'
 
 export interface SimulacionNavidad {
   eventos: EventoNavidad[]
   fase: FaseNavidad
   /** Último paso enviado (sus botones se pueden tocar), o null si aún es el 24. */
   paso: number | null
+  /** Día de diciembre en que está la prueba. */
+  dia: number
   /** El 24: ya se sabe si está en Lima o en provincia. */
   ubicacion: boolean
   /** Hasta cuándo se le puede escribir sin plantilla. */
@@ -287,6 +315,8 @@ export function simularNavidad(
   let envioAnterior: number | null = null
   let respondio = false
   let pasoActual: number | null = null
+  let dia = 24
+  let cerrado = false
   let ubicacion = false
   // Un mensaje pendiente siempre es el último: la pantalla no deja seguir.
   const ultimaAccion = acciones.at(-1)
@@ -298,6 +328,7 @@ export function simularNavidad(
       eventos,
       fase: pensando ? 'pensando' : fase,
       paso: pasoActual,
+      dia,
       ubicacion,
       cierre,
       llegaAlLunes: cierre > REGRESO_ASESORES,
@@ -362,23 +393,66 @@ export function simularNavidad(
 
   for (const [i, paso] of PASOS_NAVIDAD.entries()) {
     if (paso.seguimiento && !respondio) continue
-    const envio: number | null = paso.seguimiento
-      ? ultima
-      : horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
+    const base = paso.dia * DIA
+    let reabierto = false
+    if (cerrado) {
+      dia = 24 + paso.dia
+      if (paso.plantilla) {
+        const envio = base + horaPreferida(horaHabitual)
+        pasoActual = i
+        respondio = false
+        eventos.push({ tipo: 'plantilla', minuto: envio, paso: i })
+        if (cola.length === 0) return estado('plantilla')
+        let accion = cola.shift() ?? null
+        let momento = envio + 5
+        if (accion === null) {
+          eventos.push({ tipo: 'silencio', minuto: envio })
+          while (accion === null && cola.length > 0) accion = cola.shift() ?? null
+          if (accion === null) return estado('cerrado')
+          momento = envio + DEMORA_TARDE_MIN
+        }
+        cerrado = false
+        recibir(accion, momento, true)
+        if (pensando && cola.length === 0) return estado('respondio')
+        continue
+      }
+      eventos.push({ tipo: 'sinEnvio', minuto: base + 10 * HORA })
+      if (cola.length === 0) return estado('cerrado')
+      const accion = cola.shift() ?? null
+      if (accion === null) continue
+      // Escribió por su cuenta: el chat se abre y sale el mensaje del día.
+      cerrado = false
+      reabierto = true
+      recibir(accion, base + 15 * HORA, true)
+      if (pensando && cola.length === 0) return estado('respondio')
+    }
+    const envio: number | null =
+      paso.seguimiento || reabierto
+        ? ultima
+        : horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
     if (envio === null) continue
 
     pasoActual = i
+    dia = 24 + paso.dia
     respondio = false
     envioAnterior = envio
     let momento = envio
     eventos.push({ tipo: 'mensaje', minuto: envio, paso: i })
+    const siguiente = PASOS_NAVIDAD.slice(i + 1).find((p) => !p.seguimiento)
     if (cola.length === 0) return estado('esperando')
     let accion = cola.shift() ?? null
 
     if (accion === null) {
       eventos.push({ tipo: 'silencio', minuto: momento })
       const recordatorio = horaRecordatorio(envio, ultima + VENTANA_MIN)
-      if (recordatorio !== null) {
+      // Si el mensaje del día siguiente sale antes o muy cerca, el recordatorio sobra.
+      const proximo = siguiente ? horaEnvio(siguiente.dia, ultima, horaHabitual, envio) : null
+      const sobra =
+        proximo !== null &&
+        siguiente !== undefined &&
+        proximo >= siguiente.dia * DIA &&
+        proximo - (recordatorio ?? 0) < SEPARACION_MIN
+      if (recordatorio !== null && !sobra) {
         momento = recordatorio
         envioAnterior = recordatorio
         eventos.push({ tipo: 'recordatorio', minuto: momento, paso: i })
@@ -390,12 +464,17 @@ export function simularNavidad(
 
     if (accion === null) {
       const cierre = ultima + VENTANA_MIN
-      const siguiente = PASOS_NAVIDAD.slice(i + 1).find((p) => !p.seguimiento)
       const seCierra = siguiente
         ? horaEnvio(siguiente.dia, ultima, horaHabitual, envioAnterior) === null
         : cierre <= REGRESO_ASESORES
       if (seCierra) {
         eventos.push({ tipo: 'cerrado', minuto: cierre })
+        if (cola.length === 0) return estado('cerrado')
+        accion = cola.shift() ?? null
+        if (accion === null && siguiente) {
+          cerrado = true
+          continue
+        }
         while (accion === null && cola.length > 0) accion = cola.shift() ?? null
         if (accion === null) return estado('cerrado')
         momento = cierre + DEMORA_TARDE_MIN
@@ -431,6 +510,7 @@ export function historialChat(eventos: readonly EventoNavidad[]): TurnoChat[] {
   return eventos.flatMap((e): TurnoChat[] => {
     switch (e.tipo) {
       case 'mensaje':
+      case 'plantilla':
         return [{ rol: 'bot', texto: PASOS_NAVIDAD[e.paso].mensaje.body }]
       case 'recordatorio':
         return [{ rol: 'bot', texto: TEXTO_RECORDATORIO }]
@@ -449,13 +529,12 @@ export function historialChat(eventos: readonly EventoNavidad[]): TurnoChat[] {
 
 /** Día de diciembre en que está la prueba. */
 export function diaActual(acciones: readonly AccionCliente[], horaInicio: number): number {
-  const { paso } = simularNavidad(horaInicio, acciones)
-  return paso === null ? 24 : 24 + PASOS_NAVIDAD[paso].dia
+  return simularNavidad(horaInicio, acciones).dia
 }
 
 /**
  * Acciones para llevar la prueba a otro día. Hacia adelante deja pasar el
- * tiempo (se detiene si el chat se cierra); hacia atrás borra lo posterior.
+ * tiempo, como si el cliente no respondiera; hacia atrás borra lo posterior.
  */
 export function irAlDia(
   acciones: readonly AccionCliente[],
@@ -464,10 +543,10 @@ export function irAlDia(
 ): AccionCliente[] {
   const out = [...acciones]
   while (out.length > 0 && diaActual(out, horaInicio) > dia) out.pop()
-  // Cada día usa como máximo dos silencios (mensaje y recordatorio).
+  // Cada día usa como máximo tres silencios (mensaje, recordatorio y cierre).
   for (let n = 0; n < 10 && diaActual(out, horaInicio) < dia; n++) {
     const { fase } = simularNavidad(horaInicio, out)
-    if (fase === 'inicio' || fase === 'cerrado' || fase === 'fin') break
+    if (fase === 'inicio' || fase === 'fin') break
     out.push(null)
   }
   return out

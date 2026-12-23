@@ -8,6 +8,7 @@ import {
   diaActual,
   historialChat,
   irAlDia,
+  mensajePlantilla,
   MENSAJE_24,
   simularNavidad as simularDesde24,
   type AccionCliente,
@@ -128,6 +129,9 @@ describe('simularNavidad', () => {
           if ((e.tipo === 'mensaje' || e.tipo === 'recordatorio') && e.minuto >= ultima + VENTANA_MIN) {
             fallas.push(`${hora}/${patron} cerrado`)
           }
+          if (e.tipo === 'plantilla' && e.minuto < ultima + VENTANA_MIN) {
+            fallas.push(`${hora}/${patron} plantilla con chat abierto`)
+          }
         }
         const enviados = acciones.filter(Boolean).length + 1
         if (eventos.filter((e) => e.tipo === 'libre').length !== enviados) {
@@ -164,9 +168,41 @@ describe('24 de diciembre y cambio de día', () => {
     expect(atras).not.toContain(primeros[1])
     expect(irAlDia(a, 16 * H, 24)).toEqual([HOLA])
   })
-  it('si el cliente no responde, se detiene cuando el chat se cierra', () => {
-    const a = irAlDia([HOLA], 16 * H, 27)
-    expect(simularDesde24(16 * H, a)).toMatchObject({ fase: 'cerrado', paso: 0 })
+  it('si nunca responde: el 26 no se envía nada y el 27 llega la plantilla', () => {
+    const el26 = irAlDia([HOLA], 16 * H, 26)
+    const s26 = simularDesde24(16 * H, el26)
+    expect(s26).toMatchObject({ fase: 'cerrado', dia: 26, paso: 0 })
+    expect(s26.eventos.at(-1)?.tipo).toBe('sinEnvio')
+    const el27 = irAlDia(el26, 16 * H, 27)
+    const s27 = simularDesde24(16 * H, el27)
+    expect(s27).toMatchObject({ fase: 'plantilla', dia: 27, paso: 2 })
+    expect(s27.eventos.at(-1)).toMatchObject({ tipo: 'plantilla', minuto: 3 * D + 13 * H })
+    expect(simularDesde24(16 * H, [...el27, null])).toMatchObject({ fase: 'cerrado', llegaAlLunes: false })
+    // Toca un botón de la plantilla: se abre y pregunta el horario de llamada.
+    expect(simularDesde24(16 * H, [...el27, primeros[2]])).toMatchObject({
+      fase: 'esperando',
+      paso: 3,
+      llegaAlLunes: true,
+    })
+  })
+  it('si escribe el 26 con el chat cerrado, se abre y recibe el mensaje del día', () => {
+    const s = simularDesde24(16 * H, [...irAlDia([HOLA], 16 * H, 26), HOLA])
+    expect(s).toMatchObject({ fase: 'esperando', dia: 26, paso: 1 })
+    expect(s.eventos.slice(-3).map((e) => e.tipo)).toEqual(['libre', 'respuesta', 'mensaje'])
+  })
+  it('llega a cualquier día desde cualquier hora sin que responda', () => {
+    for (let hora = 0; hora < D; hora += 10) {
+      for (const dia of [25, 26, 27]) expect(diaActual(irAlDia([HOLA], hora, dia), hora)).toBe(dia)
+    }
+  })
+  it('los botones de la plantilla no llevan emojis y respetan el límite', () => {
+    for (const i of [0, 2]) {
+      for (const b of mensajePlantilla(i).buttons) {
+        expect(b.title).not.toMatch(/\p{Extended_Pictographic}/u)
+        expect(b.title.length).toBeGreaterThan(0)
+        expect(b.title.length).toBeLessThanOrEqual(25)
+      }
+    }
   })
 })
 

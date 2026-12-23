@@ -11,6 +11,7 @@ import {
   historialChat,
   irAlDia,
   MENSAJE_24,
+  mensajePlantilla,
   minutoAIso,
   PASOS_NAVIDAD,
   simularNavidad,
@@ -90,6 +91,20 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
         content_type: 'interactive',
         interactive_payload: { ...MENSAJE_24, body: e.texto },
         ai_generated: e.ia,
+      };
+    case 'plantilla':
+      return {
+        ...base,
+        tipo: 'mensaje',
+        sender_type: 'bot',
+        content_type: PASOS_NAVIDAD[e.paso].imagen ? 'image' : 'interactive',
+        media_url: PASOS_NAVIDAD[e.paso].imagen ?? null,
+        interactive_payload: mensajePlantilla(e.paso),
+      };
+    case 'sinEnvio':
+      return {
+        ...base,
+        content_text: `[Prueba] ${fechaHora(e.minuto)} El chat está cerrado y hoy no se envía nada. La próxima plantilla sale el domingo 27.`,
       };
     case 'recordatorio':
       return {
@@ -224,7 +239,8 @@ export function ProbarNavidad() {
     inicio: 'Es 24 de diciembre. Escribe el primer mensaje como cliente y después cambia de día arriba.',
     pensando: 'El bot está leyendo el mensaje…',
     esperando: 'Toca un botón o escribe lo que quieras: todo mantiene el chat abierto 24 horas más.',
-    cerrado: 'El chat se cerró porque el cliente no respondió. Escribe como cliente y se vuelve a abrir.',
+    cerrado: 'El chat está cerrado porque el cliente no respondió. Escribe y se vuelve a abrir, o cambia de día arriba.',
+    plantilla: 'El chat está cerrado, pero la plantilla sí le llegó. Toca un botón o escribe y se abre 24 horas.',
     respondio: `✅ Chat abierto hasta el ${fechaHora(cierre)} Puedes escribir más o cambiar de día arriba.`,
     fin: llegaAlLunes
       ? `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`
@@ -291,9 +307,11 @@ export function ProbarNavidad() {
           <div key={i} className="space-y-2">
             {(i === 0 ||
               (e.tipo === 'mensaje' && !PASOS_NAVIDAD[e.paso].seguimiento) ||
+              e.tipo === 'plantilla' ||
               e.tipo === 'recordatorio') && (
               <p className="pt-2 text-center text-xs font-medium text-muted-foreground first-letter:uppercase">
                 {fechaHora(e.minuto)}
+                {e.tipo === 'plantilla' && ' · Plantilla con costo (chat cerrado)'}
               </p>
             )}
             <Burbuja
@@ -313,7 +331,7 @@ export function ProbarNavidad() {
       <div className="space-y-2 border-t border-border bg-card px-3 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-foreground">{aviso}</p>
-          {fase === 'esperando' && (
+          {(fase === 'esperando' || fase === 'plantilla') && (
             <Button variant="outline" size="sm" onClick={() => agregar(null)}>
               <MessageCircleOff className="mr-1.5 h-4 w-4" /> No responde
             </Button>
