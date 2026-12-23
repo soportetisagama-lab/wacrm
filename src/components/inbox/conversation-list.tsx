@@ -73,6 +73,8 @@ interface ConversationListProps {
    * or the tab was throttled. Optional so existing callers keep working.
    */
   resyncToken?: number;
+  /** Changes when the user asks to refresh: that read covers the whole list. */
+  fullReadToken?: number;
   /** Start with the agent filter on the open, unassigned conversations. */
   initialUnassignedOpen?: boolean;
 }
@@ -142,6 +144,7 @@ export function ConversationList({
   conversations,
   onConversationsLoaded,
   resyncToken = 0,
+  fullReadToken = 0,
   initialUnassignedOpen = false,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
@@ -305,6 +308,11 @@ export function ConversationList({
   const hasLoadedListRef = useRef(false);
   // What the last reads covered, so a resync asks only for what changed.
   const listReadRef = useRef<ListReadState | null>(null);
+  // The refresh button drops that, so the read below covers the whole list.
+  // Declared before the fetch effect: both run on the same bump, in order.
+  useEffect(() => {
+    listReadRef.current = null;
+  }, [fullReadToken]);
   // Only roles that see every chat can skip the full read, see changesSince.
   const canLoseChatsRef = useRef(true);
   useEffect(() => {
