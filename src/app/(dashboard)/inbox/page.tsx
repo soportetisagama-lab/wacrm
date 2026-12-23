@@ -534,10 +534,15 @@ function InboxPageInner() {
   }, []);
 
   // Reads fail while an expired session can't be refreshed (PC back from
-  // sleep with no network yet): read again as soon as it is.
+  // sleep with no network yet): read again as soon as it is. At most once a
+  // minute: with the PC clock an hour ahead every new session already looks
+  // expired, so each read renews it and would trigger the next read, forever.
   useEffect(() => {
+    let lastReadAt = 0;
     const { data } = createClient().auth.onAuthStateChange((event) => {
-      if (event === "TOKEN_REFRESHED") setResyncToken((n) => n + 1);
+      if (event !== "TOKEN_REFRESHED" || Date.now() - lastReadAt < 60_000) return;
+      lastReadAt = Date.now();
+      setResyncToken((n) => n + 1);
     });
     return () => data.subscription.unsubscribe();
   }, []);
