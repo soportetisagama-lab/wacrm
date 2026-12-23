@@ -42,7 +42,7 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
     mensaje: {
       kind: 'buttons',
       body:
-        '🎄✨ ¡Feliz Navidad! ✨🎄\n\nEn SAGAMA Línea Inox te deseamos una linda Navidad junto a los tuyos. 🎅🎁\n\nNuestros asesores vuelven el lunes 28 de diciembre. Mientras tanto, ¿qué te gustaría hacer?',
+        '🎄✨ ¡Feliz Navidad! ✨🎄\n\nEn SAGAMA Línea Inox te deseamos una linda Navidad junto a los tuyos. 🎅🎁\n\nNuestros asesores especializados regresarán el lunes 28 de diciembre. Mientras tanto, ¿qué te gustaría hacer?',
       buttons: [
         { id: 'nav25_cotizar', title: '🎁 Quiero cotizar' },
         { id: 'nav25_asesor', title: '🎅 Hablar con asesor' },
@@ -84,7 +84,7 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
     mensaje: {
       kind: 'buttons',
       body:
-        '🎅 ¡Ya falta poco para que regresen nuestros asesores! 🎄\n\n¿En cuánto tiempo deseas implementar tu proyecto? 🎁',
+        '🎅 ¡Ya falta poco para que regresen nuestros asesores especializados! 🎄\n\n¿En cuánto tiempo deseas implementar tu proyecto? 🎁',
       buttons: [
         { id: 'nav27_pronto', title: '🎅 Lo antes posible' },
         { id: 'nav27_enero', title: '🎄 En enero' },
