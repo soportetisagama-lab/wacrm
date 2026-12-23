@@ -10,6 +10,7 @@ import {
   irAlDia,
   mensajePlantilla,
   MENSAJE_24,
+  RESPUESTA_PROVINCIA,
   simularNavidad as simularDesde24,
   type AccionCliente,
   type TipoLibre,
@@ -230,5 +231,57 @@ describe('respuestas de la IA', () => {
       { rol: 'cliente', texto: 'Soy de Arequipa' },
       { rol: 'bot', texto: '¡Gracias!' },
     ])
+  })
+})
+
+describe('Castor no atiende provincia', () => {
+  const deProvincia: AccionCliente = { tipo: 'texto', texto: 'Soy de Arequipa', ubicacion: true, provincia: true }
+  const esLima: AccionCliente = { tipo: 'texto', texto: 'La obra es en Lima', ubicacion: true, provincia: false }
+  const envios = (acciones: AccionCliente[], hora = 16 * H) =>
+    simularDesde24(hora, acciones).eventos.filter((e) =>
+      ['mensaje', 'plantilla', 'recordatorio'].includes(e.tipo),
+    ).length
+
+  it('tocar Provincia despide y no llega nada más', () => {
+    const a: AccionCliente[] = [HOLA, 'nav24_provincia']
+    const s = simularDesde24(16 * H, a)
+    expect(s).toMatchObject({ fase: 'provincia', dia: 24, provincia: true })
+    expect(s.eventos.at(-1)).toMatchObject({ tipo: 'respuesta', texto: RESPUESTA_PROVINCIA })
+    expect(irAlDia(a, 16 * H, 27)).toEqual(a)
+    expect(envios([...a, null, null, null, null, HOLA, null])).toBe(0)
+  })
+
+  it('si aclara que el proyecto es en Lima, la secuencia continúa', () => {
+    for (const lima of ['nav24_lima', esLima]) {
+      const a = irAlDia([HOLA, 'nav24_provincia', lima], 16 * H, 25)
+      expect(simularDesde24(16 * H, a)).toMatchObject({ fase: 'esperando', dia: 25, provincia: false })
+    }
+  })
+
+  it('desde que dice que es de provincia, ningún día le llega otro mensaje', () => {
+    const fallas: string[] = []
+    for (let hora = 0; hora < D; hora += 20) {
+      for (let patron = 0; patron < 64; patron++) {
+        const antes: AccionCliente[] = [
+          HOLA,
+          null,
+          ...Array.from({ length: 6 }, (_, b) => (patron & (1 << b) ? HOLA : null)),
+        ]
+        for (let n = 2; n <= antes.length; n++) {
+          const previas = envios(antes.slice(0, n), hora)
+          const a = [...antes.slice(0, n), deProvincia]
+          const s = simularDesde24(hora, a)
+          const fijo = envios(a, hora)
+          const luego = [...a, null, HOLA, null, primeros[3], null, HOLA]
+          if (s.fase !== 'provincia') fallas.push(`${hora}/${patron}/${n} fase ${s.fase}`)
+          if (fijo > previas + 1 || envios(luego, hora) !== fijo) fallas.push(`${hora}/${patron}/${n} envía`)
+          const textos = simularDesde24(hora, luego).eventos.slice(s.eventos.length)
+          if (textos.some((e) => e.tipo === 'respuesta' && e.texto !== RESPUESTA_PROVINCIA)) {
+            fallas.push(`${hora}/${patron}/${n} ofrece asesor`)
+          }
+        }
+      }
+    }
+    expect(fallas.slice(0, 5)).toEqual([])
   })
 })

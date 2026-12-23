@@ -50,11 +50,17 @@ export const MENSAJE_24: InteractiveButtonsPayload = {
   ],
 }
 
+/**
+ * Castor no envía ni trabaja en provincia: el cliente recibe esta despedida
+ * y ningún mensaje más, salvo que diga que su proyecto es en Lima.
+ */
+export const RESPUESTA_PROVINCIA =
+  '🎄 ¡Gracias por escribirnos! Por ahora no realizamos envíos ni trabajos en provincia. Si tienes un proyecto en Lima, cuéntanos y con gusto te ayudaremos. 🎁'
+
 const RESPUESTAS_24: Record<string, string> = {
   nav24_lima:
     '🎄 ¡Gracias! Anotamos que estás en Lima. Un asesor especializado estará disponible el lunes 28 de diciembre. 🎅',
-  nav24_provincia:
-    '🎁 ¡Gracias! Anotamos que estás en provincia. Cuéntanos en qué ciudad. Un asesor especializado estará disponible el lunes 28 de diciembre. 🎅',
+  nav24_provincia: RESPUESTA_PROVINCIA,
 }
 
 /** Resto del 24, cuando el cliente ya dijo dónde está. */
@@ -214,8 +220,10 @@ export interface MensajeLibre {
   pendiente?: boolean
   /** Respuesta de la IA; sin ella se usa la respuesta fija. */
   respuesta?: string
-  /** El 24: el mensaje dice si está en Lima o en provincia. */
+  /** El mensaje dice si está en Lima o en provincia. */
   ubicacion?: boolean
+  /** Con `ubicacion`: true si está en provincia, false si está en Lima. */
+  provincia?: boolean
 }
 
 /** Id del botón tocado, mensaje propio, o null: no escribe (más) y pasa el tiempo. */
@@ -268,9 +276,10 @@ export type EventoNavidad =
  * - cerrado: no se le puede escribir hasta que responda.
  * - plantilla: el chat está cerrado, pero le llegó la plantilla del día.
  * - respondio: ya respondió; puede escribir más o pasar al siguiente mensaje.
+ * - provincia: no se atiende y ya no recibe más mensajes; puede escribir.
  * - fin: respondió todo o ya no quedan mensajes; todavía puede escribir más.
  */
-export type FaseNavidad = 'inicio' | 'pensando' | 'esperando' | 'cerrado' | 'plantilla' | 'respondio' | 'fin'
+export type FaseNavidad = 'inicio' | 'pensando' | 'esperando' | 'cerrado' | 'plantilla' | 'respondio' | 'provincia' | 'fin'
 
 export interface SimulacionNavidad {
   eventos: EventoNavidad[]
@@ -281,6 +290,8 @@ export interface SimulacionNavidad {
   dia: number
   /** El 24: ya se sabe si está en Lima o en provincia. */
   ubicacion: boolean
+  /** Está en provincia: no se le atiende. */
+  provincia: boolean
   /** Hasta cuándo se le puede escribir sin plantilla. */
   cierre: number
   /** True si el chat sigue abierto cuando vuelven los asesores. */
@@ -318,6 +329,7 @@ export function simularNavidad(
   let dia = 24
   let cerrado = false
   let ubicacion = false
+  let provincia = false
   // Un mensaje pendiente siempre es el último: la pantalla no deja seguir.
   const ultimaAccion = acciones.at(-1)
   const pensando = typeof ultimaAccion === 'object' && ultimaAccion?.pendiente === true
@@ -330,6 +342,7 @@ export function simularNavidad(
       paso: pasoActual,
       dia,
       ubicacion,
+      provincia,
       cierre,
       llegaAlLunes: cierre > REGRESO_ASESORES,
     }
@@ -337,13 +350,22 @@ export function simularNavidad(
   const recibir = (accion: string | MensajeLibre, minuto: number, primero: boolean) => {
     const paso = PASOS_NAVIDAD[pasoActual ?? 0]
     if (typeof accion === 'string') {
+      if (provincia) return
       const boton = paso.mensaje.buttons.find((b) => b.id === accion)
       if (!boton) return
       eventos.push({ tipo: 'cliente', minuto, boton })
       eventos.push({ tipo: 'respuesta', minuto, texto: paso.respuestas[boton.id] })
     } else {
       eventos.push({ tipo: 'libre', minuto, mensaje: accion })
-      const fija = primero ? RESPUESTAS_LIBRES[accion.tipo] : RESPUESTA_OTRO_MENSAJE
+      if (accion.ubicacion) {
+        ubicacion = true
+        provincia = accion.provincia === true
+      }
+      const fija = provincia
+        ? RESPUESTA_PROVINCIA
+        : primero
+          ? RESPUESTAS_LIBRES[accion.tipo]
+          : RESPUESTA_OTRO_MENSAJE
       if (!accion.pendiente) {
         eventos.push({
           tipo: 'respuesta',
@@ -355,6 +377,14 @@ export function simularNavidad(
     }
     ultima = minuto
     respondio = true
+  }
+  /** Sigue solo lo que escriba el cliente, hasta que diga que es de Lima. */
+  const enProvincia = (): boolean => {
+    while (provincia && cola.length > 0) {
+      const accion = cola.shift() ?? null
+      if (accion !== null) recibir(accion, ultima + 1, false)
+    }
+    return provincia
   }
 
   // El 24: chat abierto, el cliente escribe lo que quiera.
@@ -370,16 +400,20 @@ export function simularNavidad(
       const boton = MENSAJE_24.buttons.find((b) => b.id === accion)
       if (!boton || !escribio) continue
       ubicacion = true
+      provincia = boton.id === 'nav24_provincia'
       eventos.push({ tipo: 'cliente', minuto, boton })
       eventos.push({ tipo: 'respuesta', minuto, texto: RESPUESTAS_24[boton.id] })
     } else {
       eventos.push({ tipo: 'libre', minuto, mensaje: accion })
-      if (accion.ubicacion) ubicacion = true
+      if (accion.ubicacion) {
+        ubicacion = true
+        provincia = accion.provincia === true
+      }
       if (!accion.pendiente) {
         const ia = accion.respuesta !== undefined
         eventos.push(
           ubicacion
-            ? { tipo: 'respuesta', minuto, texto: accion.respuesta ?? OTRA_RESPUESTA_24, ia }
+            ? { tipo: 'respuesta', minuto, texto: accion.respuesta ?? (provincia ? RESPUESTA_PROVINCIA : OTRA_RESPUESTA_24), ia }
             : { tipo: 'pregunta24', minuto, texto: accion.respuesta ?? MENSAJE_24.body, ia },
         )
       }
@@ -388,6 +422,7 @@ export function simularNavidad(
     escribio = true
   }
   if (!escribio) return estado('inicio')
+  if (enProvincia()) return estado('provincia')
   if (cola.length === 0 && acciones.at(-1) !== null) return estado('respondio')
   const horaHabitual = ultima
 
@@ -414,6 +449,7 @@ export function simularNavidad(
         cerrado = false
         recibir(accion, momento, true)
         if (pensando && cola.length === 0) return estado('respondio')
+        if (enProvincia()) return estado('provincia')
         continue
       }
       eventos.push({ tipo: 'sinEnvio', minuto: base + 10 * HORA })
@@ -425,6 +461,7 @@ export function simularNavidad(
       reabierto = true
       recibir(accion, base + 15 * HORA, true)
       if (pensando && cola.length === 0) return estado('respondio')
+      if (enProvincia()) return estado('provincia')
     }
     const envio: number | null =
       paso.seguimiento || reabierto
@@ -483,6 +520,7 @@ export function simularNavidad(
 
     if (accion !== null) recibir(accion, momento + 5, true)
     if (pensando && cola.length === 0) return estado('respondio')
+    if (enProvincia()) return estado('provincia')
     // El seguimiento sale enseguida; en los demás casos el cliente puede
     // escribir más antes de que pase el tiempo.
     if (!respondio || PASOS_NAVIDAD[i + 1]?.seguimiento) continue
@@ -491,13 +529,14 @@ export function simularNavidad(
       if (otra === null) break
       recibir(otra, ultima + 1, false)
     }
+    if (enProvincia()) return estado('provincia')
     if (cola.length === 0 && acciones.at(-1) !== null) {
       return estado(i === PASOS_NAVIDAD.length - 1 ? 'fin' : 'respondio')
     }
   }
   // Ya no quedan mensajes por enviar: solo sigue lo que el cliente escriba.
   for (const accion of cola) if (accion !== null) recibir(accion, ultima + 1, false)
-  return estado('fin')
+  return estado(provincia ? 'provincia' : 'fin')
 }
 
 export interface TurnoChat {
@@ -546,7 +585,7 @@ export function irAlDia(
   // Cada día usa como máximo tres silencios (mensaje, recordatorio y cierre).
   for (let n = 0; n < 10 && diaActual(out, horaInicio) < dia; n++) {
     const { fase } = simularNavidad(horaInicio, out)
-    if (fase === 'inicio' || fase === 'fin') break
+    if (fase === 'inicio' || fase === 'provincia' || fase === 'fin') break
     out.push(null)
   }
   return out

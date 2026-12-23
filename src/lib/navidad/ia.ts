@@ -1,4 +1,4 @@
-import { MENSAJE_24, PASOS_NAVIDAD } from './secuencia'
+import { MENSAJE_24, PASOS_NAVIDAD, RESPUESTA_PROVINCIA } from './secuencia'
 
 // ============================================================
 // Instrucciones de la IA para los mensajes de Navidad. Se agregan al
@@ -9,12 +9,25 @@ import { MENSAJE_24, PASOS_NAVIDAD } from './secuencia'
 const LIMA = '[[LIMA]]'
 const PROVINCIA = '[[PROVINCIA]]'
 
-export function contextoNavidad(paso: number | null, ubicacionConocida: boolean): string {
+export function contextoNavidad(
+  paso: number | null,
+  ubicacionConocida: boolean,
+  provincia = false,
+): string {
+  if (provincia) {
+    return [
+      'Holiday period (overrides any conflicting instruction above):',
+      'This customer is outside Lima and Callao and was already told that we do not ship to or work in provinces. Never offer or promise an advisor, a call, a quotation, a shipment or a visit, and do not ask about their project.',
+      'Reply to what they said in one or two short, kind sentences, with one Christmas emoji.',
+      `Only if they now say that the project or delivery is in Lima or Callao: say we will gladly help, ask what they need, and add the marker ${LIMA} at the very end.`,
+    ].join('\n')
+  }
   const partes = [
     'Holiday period (overrides any conflicting instruction above):',
     'No advisor is available from December 24 to 27, 2026. They are back on Monday, December 28, 2026, from 8:00 a.m. Never say an advisor will write or call before that date, and never say you are transferring the chat now. If the customer asks for an advisor, tell them one will attend them on Monday, December 28.',
     'First respond to what the customer actually said, sent or asked, using only the business information you have. Be warm and brief (at most three short sentences), and include one or two Christmas emojis such as 🎄 🎁 🎅.',
     'The goal is to keep the customer engaged. Never end the conversation.',
+    `We only serve Lima and Callao. If the customer says (including by naming a city) that their project or delivery is outside them, add the marker ${PROVINCIA} at the very end. A customer from a province whose project is in Lima or Callao is served normally: do not add it.`,
   ]
   if (paso === null) {
     partes.push(
@@ -36,6 +49,8 @@ export interface RespuestaIa {
   texto: string
   /** El cliente dijo si está en Lima o en provincia. */
   ubicacion: boolean
+  /** Está en provincia: no se le atiende. */
+  provincia: boolean
 }
 
 /** Moneda: se bloquea aunque el monto venga en letras ("dos mil soles"). */
@@ -56,12 +71,16 @@ export function daMonto(texto: string): boolean {
 }
 
 /** Limpia las marcas internas. Null si no queda texto o si da un monto. */
-export function leerRespuestaIa(crudo: string): RespuestaIa | null {
-  const ubicacion = crudo.includes(LIMA) || crudo.includes(PROVINCIA)
+export function leerRespuestaIa(crudo: string, yaEnProvincia = false): RespuestaIa | null {
+  // La despedida es siempre la misma: no depende de lo que redacte la IA.
+  if (!yaEnProvincia && crudo.includes(PROVINCIA)) {
+    return { texto: RESPUESTA_PROVINCIA, ubicacion: true, provincia: true }
+  }
+  const lima = crudo.includes(LIMA) && !crudo.includes(PROVINCIA)
   const texto = crudo
     .replace(/\[\[[^\]]*\]\]/g, '')
     .trim()
     .slice(0, 1000)
   if (!texto || daMonto(texto)) return null
-  return { texto, ubicacion }
+  return { texto, ubicacion: lima, provincia: false }
 }

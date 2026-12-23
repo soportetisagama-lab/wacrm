@@ -22,9 +22,9 @@ import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
  * IA de la cuenta a lo que el administrador escribe como cliente.
  * No envía nada por WhatsApp y no guarda ni el mensaje ni el archivo.
  *
- * Body (multipart): `datos` = { paso, minuto, ubicacion, historial } y
+ * Body (multipart): `datos` = { paso, minuto, ubicacion, provincia, historial } y
  * `archivo` opcional (imagen o audio). Responde { texto, ubicacion,
- * transcripcion }; `texto` null = usar la respuesta fija.
+ * provincia, transcripcion }; `texto` null = usar la respuesta fija.
  */
 export const maxDuration = 60
 
@@ -37,6 +37,7 @@ interface Datos {
   paso: number | null
   minuto: number
   ubicacion: boolean
+  provincia: boolean
   historial: ChatMessage[]
 }
 
@@ -61,7 +62,7 @@ function leerDatos(crudo: unknown): Datos | null {
         content: String(m.texto).slice(0, MAX_TEXTO),
       }),
     )
-  return { paso: paso as number | null, minuto: d.minuto, ubicacion: d.ubicacion === true, historial }
+  return { paso: paso as number | null, minuto: d.minuto, ubicacion: d.ubicacion === true, provincia: d.provincia === true, historial }
 }
 
 export async function POST(request: Request) {
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
     const db = supabaseAdmin()
     const config = await loadAiConfig(db, accountId)
     const fija = (transcripcion: string | null = null) =>
-      NextResponse.json({ texto: null, ubicacion: false, transcripcion })
+      NextResponse.json({ texto: null, ubicacion: false, provincia: false, transcripcion })
     // El bot solo usa OpenAI.
     if (!config || config.provider !== 'openai') return fija()
 
@@ -126,7 +127,7 @@ export async function POST(request: Request) {
       // 'draft': sin el traspaso automático a un asesor, que no aplica estos días.
       systemPrompt: buildSystemPrompt({
         mode: 'draft',
-        userPrompt: [config.systemPrompt, contextoNavidad(datos.paso, datos.ubicacion)]
+        userPrompt: [config.systemPrompt, contextoNavidad(datos.paso, datos.ubicacion, datos.provincia)]
           .filter(Boolean)
           .join('\n\n'),
         knowledge,
@@ -144,7 +145,7 @@ export async function POST(request: Request) {
       model: config.model,
       usage,
     })
-    const respuesta = leerRespuestaIa(text)
+    const respuesta = leerRespuestaIa(text, datos.provincia)
     if (!respuesta) return fija(transcripcion)
     return NextResponse.json({ ...respuesta, transcripcion })
   } catch (err) {

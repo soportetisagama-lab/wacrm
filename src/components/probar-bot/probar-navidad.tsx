@@ -155,7 +155,7 @@ export function ProbarNavidad() {
   const contador = useRef(0);
 
   const inicio = aMinutos(hora);
-  const { eventos, fase, paso, ubicacion, cierre, llegaAlLunes } = simularNavidad(inicio, acciones);
+  const { eventos, fase, paso, ubicacion, provincia, cierre, llegaAlLunes } = simularNavidad(inicio, acciones);
   const hoy = diaActual(acciones, inicio);
 
   useEffect(() => {
@@ -192,6 +192,7 @@ export function ProbarNavidad() {
           paso: sim.paso,
           minuto: sim.eventos.at(-1)?.minuto ?? inicio,
           ubicacion,
+          provincia,
           // El archivo va aparte: su lugar en el historial lo pone el servidor.
           historial: archivo ? historial.slice(0, -1) : historial,
         }),
@@ -201,7 +202,7 @@ export function ProbarNavidad() {
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) throw new Error(data?.error);
       cambios = {
-        ...(data.texto ? { respuesta: data.texto, ubicacion: data.ubicacion } : {}),
+        ...(data.texto ? { respuesta: data.texto, ubicacion: data.ubicacion, provincia: data.provincia } : {}),
         ...(data.transcripcion ? { texto: data.transcripcion } : {}),
       };
     } catch (err) {
@@ -230,7 +231,7 @@ export function ProbarNavidad() {
 
   // Solo responden los botones del último mensaje.
   const tocar = (id: string) => {
-    if (fase === 'pensando') return;
+    if (fase === 'pensando' || (provincia && paso !== null)) return;
     const { buttons } = paso === null ? MENSAJE_24 : PASOS_NAVIDAD[paso].mensaje;
     if (buttons.some((b) => b.id === id)) agregar(id);
   };
@@ -242,6 +243,7 @@ export function ProbarNavidad() {
     cerrado: 'El chat está cerrado porque el cliente no respondió. Escribe y se vuelve a abrir, o cambia de día arriba.',
     plantilla: 'El chat está cerrado, pero la plantilla sí le llegó. Toca un botón o escribe y se abre 24 horas.',
     respondio: `✅ Chat abierto hasta el ${fechaHora(cierre)} Puedes escribir más o cambiar de día arriba.`,
+    provincia: 'Castor no atiende provincia: el cliente ya no recibe más mensajes. Si escribe que su proyecto es en Lima, la prueba continúa.',
     fin: llegaAlLunes
       ? `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`
       : `⚠️ El chat se cierra antes de que vuelvan los asesores: ${fechaHora(cierre)} Si el cliente vuelve a escribir, se abre otra vez.`,
@@ -287,7 +289,7 @@ export function ProbarNavidad() {
             size="sm"
             variant={dia === hoy ? 'default' : 'outline'}
             aria-pressed={dia === hoy}
-            disabled={fase === 'pensando' || (fase === 'inicio' && dia !== hoy)}
+            disabled={fase === 'pensando' || (fase === 'inicio' && dia !== hoy) || (fase === 'provincia' && dia > hoy)}
             onClick={() => dia !== hoy && setAcciones((prev) => irAlDia(prev, inicio, dia))}
           >
             {nombre}

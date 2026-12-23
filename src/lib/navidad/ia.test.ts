@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { daMonto, leerRespuestaIa } from './ia'
-import { MENSAJE_24, PASOS_NAVIDAD } from './secuencia'
+import { contextoNavidad, daMonto, leerRespuestaIa } from './ia'
+import { MENSAJE_24, PASOS_NAVIDAD, RESPUESTA_PROVINCIA } from './secuencia'
 
 describe('daMonto', () => {
   it.each([
@@ -39,6 +39,19 @@ describe('daMonto', () => {
 })
 
 it('leerRespuestaIa quita las marcas y descarta lo vacío', () => {
-  expect(leerRespuestaIa('¡Gracias! [[LIMA]]')).toEqual({ texto: '¡Gracias!', ubicacion: true })
+  expect(leerRespuestaIa('¡Gracias! [[LIMA]]')).toEqual({ texto: '¡Gracias!', ubicacion: true, provincia: false })
   expect(leerRespuestaIa('[[HANDOFF]]')).toBeNull()
+})
+
+it('en provincia la despedida es fija, diga lo que diga la IA', () => {
+  const despedida = { texto: RESPUESTA_PROVINCIA, ubicacion: true, provincia: true }
+  expect(leerRespuestaIa('Un asesor te llamará el lunes. [[PROVINCIA]]')).toEqual(despedida)
+  expect(leerRespuestaIa('[[PROVINCIA]]')).toEqual(despedida)
+  expect(leerRespuestaIa('¡Felices fiestas! 🎄', true)).toEqual({
+    texto: '¡Felices fiestas! 🎄',
+    ubicacion: false,
+    provincia: false,
+  })
+  expect(leerRespuestaIa('¡Con gusto! [[LIMA]]', true)).toMatchObject({ ubicacion: true, provincia: false })
+  expect(contextoNavidad(null, true, true)).not.toContain('December 28')
 })

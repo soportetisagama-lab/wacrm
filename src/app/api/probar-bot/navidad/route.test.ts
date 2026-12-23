@@ -24,6 +24,7 @@ vi.mock('@/lib/rate-limit', () => ({
   RATE_LIMITS: { aiDraft: {} },
 }))
 
+import { RESPUESTA_PROVINCIA } from '@/lib/navidad/secuencia'
 import { POST } from './route'
 
 const config = {
@@ -60,6 +61,7 @@ describe('Navidad con IA', () => {
     expect((await pedir({ historial: hola })).body).toEqual({
       texto: '🎄 ¡Hola!',
       ubicacion: false,
+      provincia: false,
       transcripcion: null,
     })
     const { systemPrompt, messages } = m.generateReply.mock.calls[0][0]
@@ -70,7 +72,11 @@ describe('Navidad con IA', () => {
   })
   it('detecta la ubicación y quita la marca', async () => {
     m.generateReply.mockResolvedValue({ text: '¡Gracias! [[PROVINCIA]]', usage: null })
-    expect((await pedir({ historial: hola })).body).toMatchObject({ texto: '¡Gracias!', ubicacion: true })
+    expect((await pedir({ historial: hola })).body).toMatchObject({
+      texto: RESPUESTA_PROVINCIA,
+      ubicacion: true,
+      provincia: true,
+    })
   })
   it('si la IA menciona un precio, usa la respuesta fija', async () => {
     for (const text of ['Cuesta S/ 1200', 'Son 850 soles', 'El precio es de 1,500', 'Tienes 10% menos']) {
