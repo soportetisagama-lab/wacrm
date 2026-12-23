@@ -185,7 +185,7 @@ export function simularNavidad(
   for (const [i, paso] of PASOS_NAVIDAD.entries()) {
     const cierre = ultima + VENTANA_MIN
     if (paso.seguimiento && respuestas[i - 1] === null) continue
-    const envio = paso.seguimiento
+    const envio: number | null = paso.seguimiento
       ? ultima
       : horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
     if (envio === null) {
