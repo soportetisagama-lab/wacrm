@@ -378,7 +378,14 @@ export function Burbuja({
             // eslint-disable-next-line @next/next/no-img-element
             <img src={m.media_url} alt="" className="mb-1 max-h-64 rounded-lg object-cover" />
           )}
-          {m.media_url && m.content_type !== 'image' && (
+          {m.media_url && m.content_type === 'sticker' && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={m.media_url} alt="Sticker" className="mb-1 h-32 w-32 object-contain" />
+          )}
+          {m.media_url && m.content_type === 'audio' && (
+            <audio controls src={m.media_url} className="mb-1 h-10 w-64 max-w-full" />
+          )}
+          {m.media_url && !['image', 'sticker', 'audio'].includes(m.content_type) && (
             <a
               href={m.media_url}
               target="_blank"

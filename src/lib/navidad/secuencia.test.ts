@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import {
   PASOS_NAVIDAD,
-  REGRESO_ASESORES,
-  RESPUESTAS_LIBRES,
   TEXTO_RECORDATORIO,
   VENTANA_MIN,
   horaEnvio,
   simularNavidad,
+  type AccionCliente,
+  type TipoLibre,
 } from './secuencia'
 
 const H = 60
@@ -46,70 +46,82 @@ describe('horaEnvio', () => {
 })
 
 describe('simularNavidad', () => {
-  it('si escribió el 24 desde las 9 a. m. y responde siempre, el chat llega abierto al lunes', () => {
+  /** Toca el primer botón de cada mensaje y deja pasar el tiempo entre días. */
+  const todo: AccionCliente[] = [primeros[0], null, primeros[1], null, primeros[2], primeros[3]]
+  const texto: AccionCliente = { tipo: 'texto', texto: 'Hola' }
+  const mensajes = (acciones: AccionCliente[], hora = 16 * H) =>
+    simularNavidad(hora, acciones).eventos.filter((e) => e.tipo === 'mensaje')
+
+  it('si escribió el 24 desde las 9 a. m. y responde siempre, llega abierto al lunes', () => {
     for (let hora = 9 * H; hora < D; hora++) {
-      const s = simularNavidad(hora, primeros)
+      expect(mensajes(todo, hora)).toHaveLength(4)
+      expect(simularNavidad(hora, todo)).toMatchObject({ fase: 'fin', llegaAlLunes: true })
+    }
+    expect(simularNavidad(0, todo)).toMatchObject({ fase: 'fin', llegaAlLunes: false })
+  })
+  it('después de responder espera: puede escribir más antes de pasar al día siguiente', () => {
+    expect(simularNavidad(16 * H, [primeros[0]])).toMatchObject({ fase: 'respondio', paso: 0 })
+    const s = simularNavidad(16 * H, [primeros[0], texto, { tipo: 'audio', url: 'blob:x' }])
+    expect(s).toMatchObject({ fase: 'respondio', paso: 0 })
+    expect(s.eventos.filter((e) => e.tipo === 'libre')).toHaveLength(2)
+    expect(mensajes([primeros[0], texto, null])).toHaveLength(2)
+  })
+  it('un texto, imagen, audio o sticker también mantiene el chat abierto', () => {
+    for (const tipo of ['texto', 'imagen', 'audio', 'sticker'] satisfies TipoLibre[]) {
+      const m = { tipo }
+      const s = simularNavidad(16 * H, [m, null, m, null, m, m])
       expect(s.eventos.filter((e) => e.tipo === 'mensaje')).toHaveLength(4)
-      expect(s.cierre).toBeGreaterThan(REGRESO_ASESORES)
-      let ultima = hora
-      for (const e of s.eventos) {
-        if (e.tipo === 'mensaje') expect(e.minuto).toBeLessThan(ultima + VENTANA_MIN)
-        if (e.tipo === 'cliente') ultima = e.minuto
-      }
+      expect(s).toMatchObject({ fase: 'fin', llegaAlLunes: true })
     }
   })
   it('el domingo pregunta el horario de llamada apenas responde el plazo', () => {
-    const s = simularNavidad(16 * H, primeros.slice(0, 3))
-    expect(s.pasoActivo).toBe(3)
+    const s = simularNavidad(16 * H, todo.slice(0, 5))
+    expect(s).toMatchObject({ fase: 'esperando', paso: 3 })
     expect(s.eventos.at(-1)).toMatchObject({ tipo: 'mensaje', paso: 3, minuto: s.eventos.at(-2)?.minuto })
   })
-  it('avisa si el chat no llega abierto al lunes', () => {
-    expect(simularNavidad(0, primeros)).toMatchObject({ pasoActivo: null, llegaAlLunes: false })
-    expect(simularNavidad(16 * H, primeros)).toMatchObject({ pasoActivo: null, llegaAlLunes: true })
-  })
-  it('un texto, imagen, audio o sticker también mantiene el chat abierto', () => {
-    for (const l of RESPUESTAS_LIBRES) {
-      const s = simularNavidad(16 * H, [l.id, l.id, l.id, l.id])
-      expect(s.eventos.filter((e) => e.tipo === 'mensaje')).toHaveLength(4)
-      expect(s.cierre).toBeGreaterThan(REGRESO_ASESORES)
-    }
+  it('al terminar todavía puede escribir más', () => {
+    const s = simularNavidad(16 * H, [...todo, texto])
+    expect(s.fase).toBe('fin')
+    expect(s.eventos.at(-2)).toMatchObject({ tipo: 'libre' })
   })
   it('si no responde, recibe un recordatorio antes del cierre', () => {
     const s = simularNavidad(16 * H, [null])
     expect(s.eventos.at(-1)).toMatchObject({ tipo: 'recordatorio', minuto: D + 15 * H + 30 })
-    expect(s).toMatchObject({ cerrado: false, pasoActivo: 0 })
-    expect(simularNavidad(16 * H, [null, primeros[0]]).pasoActivo).toBe(1)
+    expect(s).toMatchObject({ fase: 'esperando', paso: 0 })
+    expect(simularNavidad(16 * H, [null, primeros[0]]).fase).toBe('respondio')
   })
   it('si tampoco responde el recordatorio, se cierra; si responde tarde, se vuelve a abrir', () => {
-    expect(simularNavidad(16 * H, [null, null])).toMatchObject({ cerrado: true, pasoActivo: 0 })
-    expect(simularNavidad(16 * H, [null, null, 'texto'])).toMatchObject({
-      cerrado: false,
-      pasoActivo: 1,
-    })
+    expect(simularNavidad(16 * H, [null, null])).toMatchObject({ fase: 'cerrado', paso: 0 })
+    expect(simularNavidad(16 * H, [null, null, texto])).toMatchObject({ fase: 'respondio', paso: 0 })
+    expect(simularNavidad(16 * H, [null, null, texto, null])).toMatchObject({ fase: 'esperando', paso: 1 })
   })
   it('si no responde el plazo, no pregunta el horario hasta que responda', () => {
-    const s = simularNavidad(16 * H, [primeros[0], primeros[1], null])
-    expect(s).toMatchObject({ cerrado: true, pasoActivo: 2 })
-    expect(simularNavidad(16 * H, [primeros[0], primeros[1], null, 'audio']).pasoActivo).toBe(3)
+    const s = simularNavidad(16 * H, [...todo.slice(0, 4), null])
+    expect(s).toMatchObject({ fase: 'cerrado', paso: 2 })
+    expect(simularNavidad(16 * H, [...todo.slice(0, 4), null, texto]).paso).toBe(3)
   })
-  it('en ningún recorrido el bot escribe con el chat cerrado ni retrocede en el tiempo', () => {
-    for (let hora = 0; hora < D; hora += 10) {
-      for (let patron = 0; patron < 256; patron++) {
-        const s = simularNavidad(
-          hora,
-          Array.from({ length: 8 }, (_, b) => (patron & (1 << b) ? 'texto' : null)),
-        )
+  it('en ningún recorrido el bot escribe con el chat cerrado, retrocede o pierde un mensaje', () => {
+    const fallas: string[] = []
+    for (let hora = 0; hora < D; hora += 20) {
+      for (let patron = 0; patron < 1024; patron++) {
+        const acciones = Array.from({ length: 10 }, (_, b) => (patron & (1 << b) ? texto : null))
+        const { eventos } = simularNavidad(hora, acciones)
         let ultima = hora
         let previo = hora
-        for (const e of s.eventos) {
-          expect(e.minuto).toBeGreaterThanOrEqual(previo)
+        for (const e of eventos) {
+          if (e.minuto < previo) fallas.push(`${hora}/${patron} retrocede`)
           previo = e.minuto
-          if (e.tipo === 'cliente') ultima = e.minuto
-          if (e.tipo === 'mensaje' || e.tipo === 'recordatorio') {
-            expect(e.minuto).toBeLessThan(ultima + VENTANA_MIN)
+          if (e.tipo === 'libre') ultima = e.minuto
+          if ((e.tipo === 'mensaje' || e.tipo === 'recordatorio') && e.minuto >= ultima + VENTANA_MIN) {
+            fallas.push(`${hora}/${patron} cerrado`)
           }
+        }
+        const enviados = acciones.filter(Boolean).length
+        if (eventos.filter((e) => e.tipo === 'libre').length !== enviados) {
+          fallas.push(`${hora}/${patron} pierde mensajes`)
         }
       }
     }
+    expect(fallas.slice(0, 5)).toEqual([])
   })
 })

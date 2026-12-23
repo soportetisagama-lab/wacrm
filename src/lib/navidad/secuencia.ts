@@ -156,36 +156,32 @@ export function horaEnvio(
   return noche - previo >= SEPARACION_MIN ? noche : null
 }
 
-/** Lo que el cliente puede mandar sin tocar un botón. También renueva las 24 horas. */
-export const RESPUESTAS_LIBRES = [
-  {
-    id: 'texto',
-    title: '📝 Texto',
-    ejemplo: 'Hola, quiero información para mi restaurante',
-    respuesta:
-      '🎄 ¡Gracias por escribirnos! Tu asesor especializado leerá tu mensaje el lunes 28 de diciembre. 🎁',
-  },
-  {
-    id: 'imagen',
-    title: '📷 Imagen',
-    ejemplo: '📷 Imagen',
-    respuesta:
-      '🎁 ¡Recibimos tu imagen! Tu asesor especializado la revisará el lunes 28 de diciembre. 🎄',
-  },
-  {
-    id: 'audio',
-    title: '🎤 Audio',
-    ejemplo: '🎤 Audio',
-    respuesta:
-      '🎅 ¡Recibimos tu audio! Tu asesor especializado lo escuchará el lunes 28 de diciembre. 🎄',
-  },
-  {
-    id: 'sticker',
-    title: '😊 Sticker',
-    ejemplo: '😊 Sticker',
-    respuesta: '🎄 ¡Gracias! Estamos aquí para lo que necesites. ¡Felices fiestas! 🎅',
-  },
-] as const
+export type TipoLibre = 'texto' | 'imagen' | 'audio' | 'sticker'
+
+/** Lo que el cliente manda sin tocar un botón. También renueva las 24 horas. */
+export interface MensajeLibre {
+  tipo: TipoLibre
+  texto?: string
+  /** Dirección local del archivo (solo existe en el navegador). */
+  url?: string
+}
+
+/** Id del botón tocado, mensaje propio, o null: no escribe (más) y pasa el tiempo. */
+export type AccionCliente = string | MensajeLibre | null
+
+/** Respuesta del bot al primer mensaje libre de cada día. */
+export const RESPUESTAS_LIBRES: Record<TipoLibre, string> = {
+  texto:
+    '🎄 ¡Gracias por escribirnos! Tu asesor especializado leerá tu mensaje el lunes 28 de diciembre. 🎁',
+  imagen:
+    '🎁 ¡Recibimos tu imagen! Tu asesor especializado la revisará el lunes 28 de diciembre. 🎄',
+  audio:
+    '🎅 ¡Recibimos tu audio! Tu asesor especializado lo escuchará el lunes 28 de diciembre. 🎄',
+  sticker: '🎄 ¡Gracias! Estamos aquí para lo que necesites. ¡Felices fiestas! 🎅',
+}
+
+/** Respuesta a los siguientes mensajes del mismo día. */
+export const RESPUESTA_OTRO_MENSAJE = '🎄 ¡Anotado! Lo sumamos a tu consulta. 🎁'
 
 export const TEXTO_RECORDATORIO =
   '🎄 ¡Hola! Seguimos aquí para ayudarte. 🎁\n\nToca una opción y dejaremos todo listo para tu asesor especializado. 🎅'
@@ -194,17 +190,25 @@ export type EventoNavidad =
   | { tipo: 'mensaje'; minuto: number; paso: number }
   /** Repite los botones del paso a quien no respondió, antes del cierre. */
   | { tipo: 'recordatorio'; minuto: number; paso: number }
-  | { tipo: 'cliente'; minuto: number; texto: string; botonId: string | null }
+  | { tipo: 'cliente'; minuto: number; boton: { id: string; title: string } }
+  | { tipo: 'libre'; minuto: number; mensaje: MensajeLibre }
   | { tipo: 'respuesta'; minuto: number; texto: string }
   | { tipo: 'silencio'; minuto: number }
   | { tipo: 'cerrado'; minuto: number }
 
+/**
+ * - esperando: el cliente aún no responde el último mensaje.
+ * - cerrado: no se le puede escribir hasta que responda.
+ * - respondio: ya respondió; puede escribir más o pasar al siguiente mensaje.
+ * - fin: respondió todo o ya no quedan mensajes; todavía puede escribir más.
+ */
+export type FaseNavidad = 'esperando' | 'cerrado' | 'respondio' | 'fin'
+
 export interface SimulacionNavidad {
   eventos: EventoNavidad[]
-  /** Paso que el cliente puede responder, o null si la prueba terminó. */
-  pasoActivo: number | null
-  /** True si no se le puede escribir hasta que responda. */
-  cerrado: boolean
+  fase: FaseNavidad
+  /** Último paso enviado: sus botones se pueden tocar. */
+  paso: number
   /** Hasta cuándo se le puede escribir sin plantilla. */
   cierre: number
   /** True si el chat sigue abierto cuando vuelven los asesores. */
@@ -227,19 +231,38 @@ export function horaRecordatorio(envio: number, cierre: number): number | null {
 
 /**
  * Recorre la secuencia para un cliente que escribió por última vez el 24
- * a `horaHabitual`. `respuestas` va en orden: cada vez que se espera al
- * cliente (mensaje, recordatorio o chat cerrado) se toma la siguiente,
- * que es el id de un botón, el de una respuesta libre o null (silencio).
+ * a `horaHabitual`, aplicando en orden lo que hace el cliente.
  */
 export function simularNavidad(
   horaHabitual: number,
-  respuestas: readonly (string | null)[],
+  acciones: readonly AccionCliente[],
 ): SimulacionNavidad {
   const eventos: EventoNavidad[] = []
-  const cola = [...respuestas]
+  const cola = [...acciones]
   let ultima = horaHabitual
   let envioAnterior: number | null = null
   let respondio = false
+  let pasoActual = 0
+
+  const estado = (fase: FaseNavidad): SimulacionNavidad => {
+    const cierre = ultima + VENTANA_MIN
+    return { eventos, fase, paso: pasoActual, cierre, llegaAlLunes: cierre > REGRESO_ASESORES }
+  }
+  const recibir = (accion: string | MensajeLibre, minuto: number, primero: boolean) => {
+    const paso = PASOS_NAVIDAD[pasoActual]
+    if (typeof accion === 'string') {
+      const boton = paso.mensaje.buttons.find((b) => b.id === accion)
+      if (!boton) return
+      eventos.push({ tipo: 'cliente', minuto, boton })
+      eventos.push({ tipo: 'respuesta', minuto, texto: paso.respuestas[boton.id] })
+    } else {
+      eventos.push({ tipo: 'libre', minuto, mensaje: accion })
+      const texto = primero ? RESPUESTAS_LIBRES[accion.tipo] : RESPUESTA_OTRO_MENSAJE
+      eventos.push({ tipo: 'respuesta', minuto, texto })
+    }
+    ultima = minuto
+    respondio = true
+  }
 
   for (const [i, paso] of PASOS_NAVIDAD.entries()) {
     if (paso.seguimiento && !respondio) continue
@@ -247,72 +270,58 @@ export function simularNavidad(
       ? ultima
       : horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
     if (envio === null) continue
-    const cierre = ultima + VENTANA_MIN
-    const esperando = (cerrado: boolean) => ({
-      eventos,
-      pasoActivo: i,
-      cerrado,
-      cierre,
-      llegaAlLunes: cierre > REGRESO_ASESORES,
-    })
 
-    let momento = envio
+    pasoActual = i
+    respondio = false
     envioAnterior = envio
+    let momento = envio
     eventos.push({ tipo: 'mensaje', minuto: envio, paso: i })
-    if (cola.length === 0) return esperando(false)
-    let r = cola.shift() ?? null
+    if (cola.length === 0) return estado('esperando')
+    let accion = cola.shift() ?? null
 
-    if (r === null) {
+    if (accion === null) {
       eventos.push({ tipo: 'silencio', minuto: momento })
-      const recordatorio = horaRecordatorio(envio, cierre)
+      const recordatorio = horaRecordatorio(envio, ultima + VENTANA_MIN)
       if (recordatorio !== null) {
         momento = recordatorio
         envioAnterior = recordatorio
         eventos.push({ tipo: 'recordatorio', minuto: momento, paso: i })
-        if (cola.length === 0) return esperando(false)
-        r = cola.shift() ?? null
-        if (r === null) eventos.push({ tipo: 'silencio', minuto: momento })
+        if (cola.length === 0) return estado('esperando')
+        accion = cola.shift() ?? null
+        if (accion === null) eventos.push({ tipo: 'silencio', minuto: momento })
       }
     }
 
-    if (r === null) {
+    if (accion === null) {
+      const cierre = ultima + VENTANA_MIN
       const siguiente = PASOS_NAVIDAD.slice(i + 1).find((p) => !p.seguimiento)
       const seCierra = siguiente
         ? horaEnvio(siguiente.dia, ultima, horaHabitual, envioAnterior) === null
         : cierre <= REGRESO_ASESORES
       if (seCierra) {
         eventos.push({ tipo: 'cerrado', minuto: cierre })
-        r = cola.shift() ?? null
-        if (r === null) return esperando(true)
+        while (accion === null && cola.length > 0) accion = cola.shift() ?? null
+        if (accion === null) return estado('cerrado')
         momento = cierre + DEMORA_TARDE_MIN
       }
     }
 
-    const boton = paso.mensaje.buttons.find((b) => b.id === r)
-    const libre = RESPUESTAS_LIBRES.find((l) => l.id === r)
-    respondio = Boolean(boton ?? libre)
-    if (!respondio) continue
-    ultima = momento + 5
-    eventos.push({
-      tipo: 'cliente',
-      minuto: ultima,
-      texto: boton?.title ?? libre?.ejemplo ?? '',
-      botonId: boton?.id ?? null,
-    })
-    eventos.push({
-      tipo: 'respuesta',
-      minuto: ultima,
-      texto: boton ? paso.respuestas[boton.id] : (libre?.respuesta ?? ''),
-    })
+    if (accion !== null) recibir(accion, momento + 5, true)
+    // El seguimiento sale enseguida; en los demás casos el cliente puede
+    // escribir más antes de que pase el tiempo.
+    if (!respondio || PASOS_NAVIDAD[i + 1]?.seguimiento) continue
+    while (cola.length > 0) {
+      const otra = cola.shift() ?? null
+      if (otra === null) break
+      recibir(otra, ultima + 1, false)
+    }
+    if (cola.length === 0 && acciones.at(-1) !== null) {
+      return estado(i === PASOS_NAVIDAD.length - 1 ? 'fin' : 'respondio')
+    }
   }
-  const cierre = ultima + VENTANA_MIN
-  return {
-    eventos,
-    pasoActivo: null,
-    cerrado: false,
-    cierre,
-    llegaAlLunes: cierre > REGRESO_ASESORES,
-  }
+  // Ya no quedan mensajes por enviar: solo sigue lo que el cliente escriba.
+  for (const accion of cola) if (accion !== null) recibir(accion, ultima + 1, false)
+  return estado('fin')
 }
 
 /** Instante real (ISO) de un minuto de la secuencia. */

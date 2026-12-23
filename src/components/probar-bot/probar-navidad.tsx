@@ -1,23 +1,26 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { MessageCircleOff, RotateCcw, TreePine } from 'lucide-react';
+import { FastForward, ImageIcon, MessageCircleOff, Mic, Paperclip, RotateCcw, Send, Smile, Square, TreePine } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   minutoAIso,
   PASOS_NAVIDAD,
-  RESPUESTAS_LIBRES,
   simularNavidad,
   TEXTO_RECORDATORIO,
+  type AccionCliente,
   type EventoNavidad,
+  type MensajeLibre,
+  type TipoLibre,
 } from '@/lib/navidad/secuencia';
 import { Burbuja, type MensajePrueba } from './probar-bot-chat';
 
 // Prueba de los mensajes de Navidad: se avanza del 25 al 27 de diciembre
-// tocando los botones como cliente. Corre solo en el navegador: no se
-// envía ni se guarda nada.
+// respondiendo como cliente con botones, texto, imágenes, audios o
+// stickers. Corre solo en el navegador: nada se envía, sube ni guarda.
 
 /** Termina en "a. m." o "p. m.": no agregar otro punto después. */
 function fechaHora(minuto: number): string {
@@ -35,6 +38,13 @@ function aMinutos(hora: string): number {
   const [h, m] = hora.split(':').map(Number);
   return h * 60 + m;
 }
+
+const CONTENIDO: Record<TipoLibre, string> = {
+  texto: 'text',
+  imagen: 'image',
+  audio: 'audio',
+  sticker: 'sticker',
+};
 
 function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
   const base: MensajePrueba = {
@@ -73,9 +83,18 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
         ...base,
         tipo: 'mensaje',
         sender_type: 'customer',
-        content_type: e.botonId ? 'interactive' : 'text',
-        content_text: e.texto,
-        interactive_reply_id: e.botonId,
+        content_type: 'interactive',
+        content_text: e.boton.title,
+        interactive_reply_id: e.boton.id,
+      };
+    case 'libre':
+      return {
+        ...base,
+        tipo: 'mensaje',
+        sender_type: 'customer',
+        content_type: CONTENIDO[e.mensaje.tipo],
+        content_text: e.mensaje.texto ?? null,
+        media_url: e.mensaje.url ?? null,
       };
     case 'respuesta':
       return { ...base, tipo: 'mensaje', sender_type: 'bot', content_text: e.texto };
@@ -91,23 +110,49 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
 
 export function ProbarNavidad() {
   const [hora, setHora] = useState('16:00');
-  const [respuestas, setRespuestas] = useState<(string | null)[]>([]);
+  const [acciones, setAcciones] = useState<AccionCliente[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** Archivos abiertos en el navegador, para liberarlos al reiniciar o salir. */
+  const urls = useRef<string[]>([]);
 
-  const { eventos, pasoActivo, cerrado, cierre, llegaAlLunes } = simularNavidad(aMinutos(hora), respuestas);
+  const { eventos, fase, paso, cierre, llegaAlLunes } = simularNavidad(aMinutos(hora), acciones);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [respuestas]);
+  }, [acciones]);
 
-  const responder = (r: string | null) => setRespuestas((prev) => [...prev, r]);
+  useEffect(() => {
+    const abiertas = urls;
+    return () => abiertas.current.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
 
-  // Los botones de un mensaje ya respondido no hacen nada.
-  const tocar = (id: string) => {
-    if (pasoActivo === null) return;
-    if (!PASOS_NAVIDAD[pasoActivo].mensaje.buttons.some((b) => b.id === id)) return;
-    responder(id);
+  const agregar = (a: AccionCliente) => setAcciones((prev) => [...prev, a]);
+
+  const enviarArchivo = (tipo: TipoLibre, archivo: Blob) => {
+    const url = URL.createObjectURL(archivo);
+    urls.current.push(url);
+    agregar({ tipo, url });
   };
+
+  const reiniciar = () => {
+    urls.current.forEach((u) => URL.revokeObjectURL(u));
+    urls.current = [];
+    setAcciones([]);
+  };
+
+  // Solo responden los botones del último mensaje.
+  const tocar = (id: string) => {
+    if (PASOS_NAVIDAD[paso].mensaje.buttons.some((b) => b.id === id)) agregar(id);
+  };
+
+  const aviso = {
+    esperando: 'Toca un botón o escribe lo que quieras: todo mantiene el chat abierto 24 horas más.',
+    cerrado: 'El chat se cerró. Escribe como cliente y se vuelve a abrir.',
+    respondio: `✅ Chat abierto hasta el ${fechaHora(cierre)} Puedes escribir más o pasar al siguiente mensaje.`,
+    fin: llegaAlLunes
+      ? `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`
+      : `⚠️ El chat se cierra antes de que vuelvan los asesores: ${fechaHora(cierre)} Si el cliente vuelve a escribir, se abre otra vez.`,
+  }[fase];
 
   return (
     <div className="flex h-[calc(100dvh-14rem)] min-h-[28rem] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -132,11 +177,11 @@ export function ProbarNavidad() {
             onChange={(e) => {
               if (!e.target.value) return;
               setHora(e.target.value);
-              setRespuestas([]);
+              reiniciar();
             }}
             className="w-32"
           />
-          <Button variant="outline" size="sm" onClick={() => setRespuestas([])}>
+          <Button variant="outline" size="sm" onClick={reiniciar}>
             <RotateCcw className="mr-1.5 h-4 w-4" /> Reiniciar
           </Button>
         </div>
@@ -160,31 +205,171 @@ export function ProbarNavidad() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
-        <p className="text-sm text-foreground">
-          {pasoActivo !== null
-            ? cerrado
-              ? 'El cliente todavía puede responder y el chat se vuelve a abrir. Pruébalo:'
-              : 'Toca un botón del mensaje o responde con otra cosa. Todo mantiene el chat abierto 24 horas más:'
-            : llegaAlLunes
-              ? `✅ El chat llega abierto al lunes. El asesor puede escribirle hasta el ${fechaHora(cierre)}`
-              : `⚠️ El chat se cierra antes de que vuelvan los asesores: ${fechaHora(cierre)} Si el cliente vuelve a escribir, se abre otra vez.`}
-        </p>
-        {pasoActivo !== null && (
-          <div className="flex flex-wrap items-center gap-2">
-            {RESPUESTAS_LIBRES.map((l) => (
-              <Button key={l.id} variant="outline" size="sm" onClick={() => responder(l.id)}>
-                {l.title}
-              </Button>
-            ))}
-            {!cerrado && (
-              <Button variant="outline" size="sm" onClick={() => responder(null)}>
-                <MessageCircleOff className="mr-1.5 h-4 w-4" /> No responde
-              </Button>
-            )}
-          </div>
-        )}
+      <div className="space-y-2 border-t border-border bg-card px-3 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-foreground">{aviso}</p>
+          {fase === 'esperando' && (
+            <Button variant="outline" size="sm" onClick={() => agregar(null)}>
+              <MessageCircleOff className="mr-1.5 h-4 w-4" /> No responde
+            </Button>
+          )}
+          {fase === 'respondio' && (
+            <Button size="sm" onClick={() => agregar(null)}>
+              <FastForward className="mr-1.5 h-4 w-4" /> Siguiente mensaje
+            </Button>
+          )}
+        </div>
+        <BarraCliente onMensaje={agregar} onArchivo={enviarArchivo} />
       </div>
     </div>
+  );
+}
+
+/** Barra para escribir como cliente: texto, imagen, sticker y audio propios. */
+function BarraCliente({
+  onMensaje,
+  onArchivo,
+}: {
+  onMensaje: (m: MensajeLibre) => void;
+  onArchivo: (tipo: TipoLibre, archivo: Blob) => void;
+}) {
+  const [texto, setTexto] = useState('');
+  const [grabando, setGrabando] = useState(false);
+  const grabador = useRef<MediaRecorder | null>(null);
+  const montado = useRef(true);
+
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+      if (grabador.current?.state === 'recording') grabador.current.stop();
+    };
+  }, []);
+
+  const enviar = () => {
+    const t = texto.trim();
+    if (!t) return;
+    setTexto('');
+    onMensaje({ tipo: 'texto', texto: t });
+  };
+
+  const elegir = (tipo: TipoLibre) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = '';
+    if (!archivo) return;
+    const esperado = tipo === 'audio' ? 'audio/' : 'image/';
+    if (!archivo.type.startsWith(esperado)) {
+      toast.error(tipo === 'audio' ? 'Elige un archivo de audio.' : 'Elige una imagen.');
+      return;
+    }
+    onArchivo(tipo, archivo);
+  };
+
+  const grabar = async () => {
+    if (grabador.current) {
+      if (grabador.current.state === 'recording') grabador.current.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!montado.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const rec = new MediaRecorder(stream);
+      const partes: Blob[] = [];
+      rec.ondataavailable = (e) => partes.push(e.data);
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        grabador.current = null;
+        if (!montado.current) return;
+        setGrabando(false);
+        const audio = new Blob(partes, { type: rec.mimeType });
+        if (audio.size > 0) onArchivo('audio', audio);
+      };
+      grabador.current = rec;
+      rec.start();
+      setGrabando(true);
+    } catch {
+      toast.error('No se pudo usar el micrófono. Permite el acceso o adjunta un audio.');
+    }
+  };
+
+  return (
+    <form
+      className="flex items-end gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        enviar();
+      }}
+    >
+      <BotonArchivo etiqueta="Enviar imagen" accept="image/*" onChange={elegir('imagen')}>
+        <ImageIcon className="h-5 w-5" />
+      </BotonArchivo>
+      <BotonArchivo
+        etiqueta="Enviar sticker"
+        accept="image/webp,image/png,image/gif"
+        onChange={elegir('sticker')}
+      >
+        <Smile className="h-5 w-5" />
+      </BotonArchivo>
+      <BotonArchivo etiqueta="Adjuntar audio" accept="audio/*" onChange={elegir('audio')}>
+        <Paperclip className="h-5 w-5" />
+      </BotonArchivo>
+      <textarea
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            enviar();
+          }
+        }}
+        rows={1}
+        maxLength={4096}
+        disabled={grabando}
+        aria-label="Mensaje como cliente"
+        placeholder={grabando ? 'Grabando… toca el cuadrado para enviar' : 'Escribe un mensaje como cliente…'}
+        className="max-h-32 min-h-10 min-w-0 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      {texto.trim() ? (
+        <Button type="submit" size="icon" aria-label="Enviar" title="Enviar">
+          <Send className="h-4 w-4" />
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          size="icon"
+          variant={grabando ? 'destructive' : 'default'}
+          onClick={() => void grabar()}
+          aria-label={grabando ? 'Terminar y enviar audio' : 'Grabar audio'}
+          title={grabando ? 'Terminar y enviar audio' : 'Grabar audio'}
+        >
+          {grabando ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+        </Button>
+      )}
+    </form>
+  );
+}
+
+function BotonArchivo({
+  etiqueta,
+  accept,
+  onChange,
+  children,
+}: {
+  etiqueta: string;
+  accept: string;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <label
+      title={etiqueta}
+      className="flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-accent hover:text-foreground"
+    >
+      <input type="file" accept={accept} onChange={onChange} aria-label={etiqueta} className="sr-only" />
+      {children}
+    </label>
   );
 }
