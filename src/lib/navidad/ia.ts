@@ -38,12 +38,22 @@ export interface RespuestaIa {
   ubicacion: boolean
 }
 
+/** Moneda: se bloquea aunque el monto venga en letras ("dos mil soles"). */
+const MONEDA_RE =
+  /(?<![a-záéíóúñ])s\s*\/\s*\.?\s*(?!n\b)|\$|€|\b(?:soles|sol|lucas|d[oó]lar(?:es)?|usd|pen)\b|%|\bpor\s*ciento\b/i
+
+/** Cifra de 3 o más dígitos (o "mil", "cientos") poco después de una palabra de precio. */
+const PRECIO_CON_CIFRA_RE =
+  /\b(?:cuestan?|costar[ií]an?|costar[aá]n?|cost[oó]s?|precios?|salen?|valen?|desde|inversi[oó]n|total|tarifas?|presupuesto|cotizaci[oó]n(?:es)?)(?![a-záéíóúñ])[^.?!\n]{0,60}?(?:\b(?!20[23]\d\b)\d(?:[.,]?\d){2,}(?!\s*(?:mm|cm|m|m2|m²|mts?|metros?|litros?|lts?|l|kg|kilos?|w|watts?|personas|platos)\b)|\b(?:mil|cien|cientos|doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos)\b)/i
+
 /**
  * Un monto, no la palabra: "un asesor preparará tu cotización" o "en 2027"
  * son respuestas normales (hasPrice, pensado para lo que se aprende, las bloquea).
  */
-const MONTO_RE =
-  /(?:\bs\/\.?|us\$|\$|€|\busd)\s*\d|\d[\d.,]*\s*(?:mil\s+)?(?:soles\b|sol\b|lucas\b|d[oó]lares|usd\b|%|por\s*ciento)|\b(?:cuestan?|cost[oó]s?|precios?|salen?|valen?)\b\D{0,20}\d[\d.,]{2,}/i
+export function daMonto(texto: string): boolean {
+  const limpio = texto.replace(/[*_~]/g, '')
+  return MONEDA_RE.test(limpio) || PRECIO_CON_CIFRA_RE.test(limpio)
+}
 
 /** Limpia las marcas internas. Null si no queda texto o si da un monto. */
 export function leerRespuestaIa(crudo: string): RespuestaIa | null {
@@ -52,6 +62,6 @@ export function leerRespuestaIa(crudo: string): RespuestaIa | null {
     .replace(/\[\[[^\]]*\]\]/g, '')
     .trim()
     .slice(0, 1000)
-  if (!texto || MONTO_RE.test(texto)) return null
+  if (!texto || daMonto(texto)) return null
   return { texto, ubicacion }
 }

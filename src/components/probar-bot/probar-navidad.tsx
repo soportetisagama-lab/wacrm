@@ -347,6 +347,11 @@ function BarraCliente({
   /** Mientras se pide el permiso del micrófono, otro toque no abre una segunda grabación. */
   const iniciando = useRef(false);
   const montado = useRef(true);
+  // El día puede cambiar mientras se graba: el audio usa la versión actual.
+  const alTerminar = useRef(onArchivo);
+  useEffect(() => {
+    alTerminar.current = onArchivo;
+  }, [onArchivo]);
 
   useEffect(() => {
     montado.current = true;
@@ -399,7 +404,7 @@ function BarraCliente({
         if (!montado.current) return;
         setGrabando(false);
         const audio = new Blob(partes, { type: rec.mimeType });
-        if (audio.size > 0) onArchivo('audio', audio);
+        if (audio.size > 0) alTerminar.current('audio', audio);
       };
       grabador.current = rec;
       rec.start();
