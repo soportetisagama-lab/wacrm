@@ -1,0 +1,186 @@
+import type { InteractiveButtonsPayload } from '@/lib/whatsapp/interactive'
+
+// ============================================================
+// Mensajes de Navidad (25, 26 y 27 de diciembre de 2026).
+//
+// Del 24 al 27 no hay asesores. Cada mensaje lleva botones para que el
+// cliente responda y WhatsApp renueve la ventana de 24 horas del chat.
+// Por ahora solo se usa en "Probar bot": nada de esto se envía.
+//
+// Los tiempos son minutos desde el 24 de diciembre, 00:00 (hora de Lima).
+// ============================================================
+
+const HORA = 60
+const DIA = 24 * HORA
+/** 24/12/2026 00:00 en Lima (UTC-5). */
+const INICIO_MS = Date.UTC(2026, 11, 24, 5)
+
+export const VENTANA_MIN = 24 * HORA
+/** El mensaje sale como mínimo este tiempo antes de que se cierre el chat. */
+const MARGEN_MIN = 20
+const HORA_MINIMA = 8 * HORA
+const HORA_NOCHE = 20 * HORA
+/** Separación mínima con el mensaje anterior si hay que adelantar el envío a la noche previa. */
+const SEPARACION_MIN = 4 * HORA
+/** Lunes 28, 08:00: vuelven los asesores. */
+export const REGRESO_ASESORES = 4 * DIA + 8 * HORA
+
+export interface PasoNavidad {
+  /** Días desde el 24 de diciembre. */
+  dia: number
+  /** Imagen que va arriba del texto. */
+  imagen?: string
+  mensaje: InteractiveButtonsPayload
+  /** Respuesta del bot según el id del botón. */
+  respuestas: Record<string, string>
+}
+
+export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
+  {
+    dia: 1,
+    imagen: '/branding/navidad-2026.jpg',
+    mensaje: {
+      kind: 'buttons',
+      body:
+        '🎄✨ ¡Feliz Navidad! ✨🎄\n\nEn SAGAMA Línea Inox te deseamos una linda Navidad junto a los tuyos. 🎅🎁\n\nNuestros asesores vuelven el lunes 28 de diciembre. Mientras tanto, ¿qué te gustaría hacer?',
+      buttons: [
+        { id: 'nav25_cotizar', title: '🎁 Quiero cotizar' },
+        { id: 'nav25_asesor', title: '🎅 Hablar con asesor' },
+        { id: 'nav25_saludo', title: '🎄 ¡Feliz Navidad!' },
+      ],
+    },
+    respuestas: {
+      nav25_cotizar:
+        '🎁 ¡Excelente! Escríbenos qué equipo necesitas y las medidas, si las tienes. Tu asesor lo verá apenas regrese. 🎄',
+      nav25_asesor:
+        '🎅 ¡Claro que sí! Un asesor te atenderá desde el lunes 28 de diciembre. Mientras tanto, puedes dejarnos aquí tu consulta. 🎄',
+      nav25_saludo:
+        '🎄 ¡Muchas gracias! Te deseamos una Navidad llena de alegría. Un asesor te atenderá desde el lunes 28 de diciembre. 🎁',
+    },
+  },
+  {
+    dia: 2,
+    mensaje: {
+      kind: 'buttons',
+      body:
+        '🎄 ¡Seguimos en Navidad y ya se acerca el Año Nuevo! 🎆\n\n¿Qué proyecto te gustaría hacer realidad en el 2027? 🎁',
+      buttons: [
+        { id: 'nav26_negocio', title: '🎄 Abrir un negocio' },
+        { id: 'nav26_renovar', title: '🎁 Renovar mi cocina' },
+        { id: 'nav26_equipo', title: '⭐ Comprar un equipo' },
+      ],
+    },
+    respuestas: {
+      nav26_negocio:
+        '🎄 ¡Qué gran meta para el 2027! Cuéntanos qué tipo de negocio será y en qué ciudad. 🎆',
+      nav26_renovar:
+        '🎁 ¡Excelente idea para empezar el año! Cuéntanos qué te gustaría cambiar o agregar en tu cocina. 🎆',
+      nav26_equipo:
+        '⭐ ¡Muy bien! Cuéntanos qué equipo buscas y para qué lo usarás. 🎆',
+    },
+  },
+  {
+    dia: 3,
+    mensaje: {
+      kind: 'buttons',
+      body:
+        '🎅 ¡Ya falta poco para que regresen nuestros asesores! 🎄\n\n¿En cuánto tiempo deseas implementar tu proyecto? 🎁',
+      buttons: [
+        { id: 'nav27_pronto', title: '🎅 Lo antes posible' },
+        { id: 'nav27_enero', title: '🎄 En enero' },
+        { id: 'nav27_luego', title: '⭐ Más adelante' },
+      ],
+    },
+    respuestas: {
+      nav27_pronto:
+        '🎅 ¡Perfecto! Un asesor te atenderá desde el lunes 28 de diciembre para avanzar con tu proyecto. 🎁',
+      nav27_enero:
+        '🎄 ¡Enero es un gran momento para empezar! Un asesor te atenderá desde el lunes 28 de diciembre para planificarlo contigo. 🎆',
+      nav27_luego:
+        '⭐ ¡Sin problema! Un asesor te atenderá desde el lunes 28 de diciembre y te orientará para cuando lo decidas. 🎄',
+    },
+  },
+]
+
+/**
+ * Cuándo enviar el mensaje de un paso, o null si el chat ya se habrá cerrado.
+ *
+ * - 25 y 27: a la hora habitual del cliente, entre 1 y 3 p. m.
+ * - 26: 15 horas después de su última respuesta, desde las 10 a. m.
+ * - Si el chat se cierra antes de esa hora, se adelanta para alcanzarlo;
+ *   si se cierra de madrugada, sale a las 8 p. m. del día anterior.
+ */
+export function horaEnvio(
+  dia: number,
+  ultimaRespuesta: number,
+  horaHabitual: number,
+  envioAnterior: number | null = null,
+): number | null {
+  const base = dia * DIA
+  const ideal =
+    dia === 2
+      ? Math.max(ultimaRespuesta + 15 * HORA, base + 10 * HORA)
+      : base + Math.min(Math.max(horaHabitual, 13 * HORA), 15 * HORA)
+  const limite = ultimaRespuesta + VENTANA_MIN - MARGEN_MIN
+  const envio = Math.min(ideal, limite)
+  if (envio >= base + HORA_MINIMA) return envio
+
+  const noche = Math.min(base - DIA + HORA_NOCHE, limite)
+  const previo = Math.max(ultimaRespuesta, envioAnterior ?? ultimaRespuesta)
+  return noche - previo >= SEPARACION_MIN ? noche : null
+}
+
+export type EventoNavidad =
+  | { tipo: 'mensaje'; minuto: number; paso: number }
+  | { tipo: 'cliente'; minuto: number; boton: { id: string; title: string } }
+  | { tipo: 'respuesta'; minuto: number; texto: string }
+  | { tipo: 'silencio'; minuto: number }
+  | { tipo: 'cerrado'; minuto: number }
+
+export interface SimulacionNavidad {
+  eventos: EventoNavidad[]
+  /** Paso que espera una respuesta, o null si la prueba terminó. */
+  pasoActivo: number | null
+  /** Hasta cuándo se le puede escribir gratis al cliente. */
+  cierre: number
+}
+
+/**
+ * Recorre la secuencia para un cliente que escribió por última vez el 24
+ * a `horaHabitual`. `respuestas` trae el botón tocado en cada paso, o null
+ * si no respondió.
+ */
+export function simularNavidad(
+  horaHabitual: number,
+  respuestas: readonly (string | null)[],
+): SimulacionNavidad {
+  const eventos: EventoNavidad[] = []
+  let ultima = horaHabitual
+  let envioAnterior: number | null = null
+  for (const [i, paso] of PASOS_NAVIDAD.entries()) {
+    const cierre = ultima + VENTANA_MIN
+    const envio = horaEnvio(paso.dia, ultima, horaHabitual, envioAnterior)
+    if (envio === null) {
+      eventos.push({ tipo: 'cerrado', minuto: cierre })
+      return { eventos, pasoActivo: null, cierre }
+    }
+    envioAnterior = envio
+    eventos.push({ tipo: 'mensaje', minuto: envio, paso: i })
+    if (i >= respuestas.length) return { eventos, pasoActivo: i, cierre }
+
+    const boton = paso.mensaje.buttons.find((b) => b.id === respuestas[i])
+    if (!boton) {
+      eventos.push({ tipo: 'silencio', minuto: envio })
+      continue
+    }
+    ultima = envio + 5
+    eventos.push({ tipo: 'cliente', minuto: ultima, boton })
+    eventos.push({ tipo: 'respuesta', minuto: ultima, texto: paso.respuestas[boton.id] })
+  }
+  return { eventos, pasoActivo: null, cierre: ultima + VENTANA_MIN }
+}
+
+/** Instante real (ISO) de un minuto de la secuencia. */
+export function minutoAIso(minuto: number): string {
+  return new Date(INICIO_MS + minuto * 60_000).toISOString()
+}

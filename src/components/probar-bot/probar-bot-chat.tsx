@@ -21,7 +21,7 @@ import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
 // segundos para mostrar las respuestas, también las que llegan tarde
 // (espera de ráfaga, recordatorios).
 
-interface MensajePrueba {
+export interface MensajePrueba {
   id: string;
   tipo: 'mensaje' | 'nota';
   sender_type: 'customer' | 'agent' | 'bot' | 'sistema';
@@ -338,7 +338,7 @@ export function ProbarBotChat() {
   );
 }
 
-function Burbuja({
+export function Burbuja({
   m,
   onOpcion,
   onAbrirLista,

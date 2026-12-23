@@ -5,6 +5,7 @@ import { PageHero } from '@/components/layout/page-hero';
 import { RequireRole } from '@/components/auth/require-role';
 import { ProbarBotChat } from '@/components/probar-bot/probar-bot-chat';
 import { ProbarComentario } from '@/components/probar-bot/probar-comentario';
+import { ProbarNavidad } from '@/components/probar-bot/probar-navidad';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 // Simulador del bot de WhatsApp, solo para administradores (la API
@@ -30,12 +31,16 @@ export default function ProbarBotPage() {
           <TabsList>
             <TabsTrigger value="chat">Chat de WhatsApp</TabsTrigger>
             <TabsTrigger value="comentario">Comentario FB/IG</TabsTrigger>
+            <TabsTrigger value="navidad">🎄 Navidad</TabsTrigger>
           </TabsList>
           <TabsContent value="chat" className="mt-4">
             <ProbarBotChat />
           </TabsContent>
           <TabsContent value="comentario" className="mt-4">
             <ProbarComentario />
+          </TabsContent>
+          <TabsContent value="navidad" className="mt-4">
+            <ProbarNavidad />
           </TabsContent>
         </Tabs>
       </div>
