@@ -224,6 +224,47 @@ export function botonDePlantilla(plantilla: string | null, texto: string): strin
   return boton?.id ?? null
 }
 
+const TITULOS = new Set(Object.keys(PLANTILLAS).flatMap((p) => PASOS_NAVIDAD[Number(p)].mensaje.buttons.map((b) => sinAdornos(b.title))))
+
+/** Un turno que no se sabe cuándo empezó: se mira hasta este tiempo antes de la última respuesta. */
+const TURNO_MS = 90_000
+
+/**
+ * Lo que mandó el cliente y falta contestar. Los botones no cuentan: se
+ * contestan aparte, y su respuesta no contesta lo que escribió además.
+ * - `desde` (ms): el turno anterior empezó ahí; lo que llegó después sigue
+ *   pendiente aunque el bot haya escrito en medio.
+ * - `huerfano`: recuperación del cron, no se sabe cuándo empezó el turno.
+ */
+export function pendientes<T extends FilaMensaje>(
+  filas: readonly T[],
+  opciones: { desde?: number; huerfano?: boolean } = {},
+): T[] {
+  /** El mensaje `i` del bot contesta a un botón (y no a un texto con la misma respuesta). */
+  const esDeBoton = (i: number) => {
+    const { content_text } = filas[i]
+    for (let j = i - 1; j >= 0; j--) {
+      const m = filas[j]
+      if (m.sender_type !== 'customer' && m.content_text === content_text) return false
+      if (m.interactive_reply_id && respuestaBoton(m.interactive_reply_id)?.texto === content_text) return true
+    }
+    return false
+  }
+  const ultima = filas.findLastIndex((m, i) => m.sender_type !== 'customer' && !esDeBoton(i))
+  const conPlantilla = filas.some((m) => Object.values(PLANTILLAS).includes(m.template_name ?? ''))
+  const libre = (m: T) =>
+    m.sender_type === 'customer' &&
+    !respuestaBoton(m.interactive_reply_id ?? '') &&
+    !(conPlantilla && TITULOS.has(sinAdornos(m.content_text ?? '')))
+  const at = (m: T) => new Date(m.created_at).getTime()
+  const { desde } = opciones
+  if (desde !== undefined) return filas.filter((m) => libre(m) && at(m) >= desde)
+  const nuevos = filas.slice(ultima + 1).filter(libre)
+  if (nuevos.length > 0 || !opciones.huerfano || ultima < 0) return nuevos
+  const limite = at(filas[ultima]) - TURNO_MS
+  return filas.filter((m) => libre(m) && at(m) >= limite)
+}
+
 /** "NO" (o parecido) como respuesta a una plantilla: no quiere promociones. */
 export function pideBaja(texto: string): boolean {
   const t = texto

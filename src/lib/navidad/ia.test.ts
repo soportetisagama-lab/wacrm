@@ -20,6 +20,8 @@ describe('daMonto', () => {
     'El precio es de 1,500',
     'Tienes 10% menos',
     'Cuesta 90',
+    'El precio aprox. es 1500',
+    'US 500',
     'Está en 1500',
   ])('bloquea: %s', (t) => expect(daMonto(t)).toBe(true))
 

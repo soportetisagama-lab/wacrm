@@ -105,6 +105,11 @@ interface DispatchArgs {
    * `buildConversationContext` (with `includeImages`) pick the row up.
    */
   isImageMessage?: boolean
+  /** Rerun: only what arrived from this epoch ms on is unanswered. Read
+   *  by lib/navidad; the normal path already narrows it by itself. */
+  pendientesDesde?: number
+  /** Cron sweep: the turn's start is unknown (see BurstScope.orphaned). */
+  huerfano?: boolean
 }
 
 /** Sent to the customer whenever auto-reply hands a conversation off to
@@ -730,7 +735,11 @@ export async function runAutoReplyNow(
     // Navidad (lib/navidad/envio.ts): del 24 al 28 contesta ella, aunque el
     // chat tenga asesor: no hay nadie hasta el lunes. Se apaga con NAVIDAD_ENVIO=0.
     if (await navidadAtiende(db, conversationId, contactId)) {
-      await responderNavidad(db, { accountId, userId: configOwnerUserId, conversationId, contactId })
+      await responderNavidad(
+        db,
+        { accountId, userId: configOwnerUserId, conversationId, contactId },
+        { desde: args.pendientesDesde, huerfano: args.huerfano },
+      )
       return
     }
 
@@ -1531,9 +1540,9 @@ async function argsForPendingBurst(
 ): Promise<DispatchArgs | null> {
   if (rerunSince !== null) {
     const burst = await summarizePendingBurst(db, args.conversationId, { since: rerunSince })
-    if (!burst) return args
+    if (!burst) return { ...args, pendientesDesde: rerunSince }
     if (burst.count === 0) return null
-    return { ...args, isTextMessage: burst.hasText, isImageMessage: burst.hasImage }
+    return { ...args, isTextMessage: burst.hasText, isImageMessage: burst.hasImage, pendientesDesde: rerunSince }
   }
   const burst = await summarizePendingBurst(db, args.conversationId)
   if (!burst) return args
@@ -1583,5 +1592,6 @@ export async function runAutoReplyForOrphanedWindow(
     ...args,
     isTextMessage: burst ? burst.hasText : true,
     isImageMessage: burst?.hasImage ?? false,
+    huerfano: true,
   })
 }
