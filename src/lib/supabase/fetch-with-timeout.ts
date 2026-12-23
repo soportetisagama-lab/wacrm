@@ -30,7 +30,7 @@ function lostSession(init?: RequestInit): boolean {
 export const fetchWithTimeout: typeof fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
-  const isRead = method === 'GET' && url.includes('/rest/v1/')
+  const isRead = (method === 'GET' || method === 'HEAD') && url.includes('/rest/v1/')
   const isRefresh = url.includes('/auth/v1/token') && url.includes('grant_type=refresh_token')
   if (!isRead && !isRefresh) return fetch(input, init)
   // An error (retried by supabase-js) keeps what is on screen; "no rows" wouldn't.
