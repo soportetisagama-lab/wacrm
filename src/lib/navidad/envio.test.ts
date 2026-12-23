@@ -68,7 +68,7 @@ const msg = (minuto: number, m: F = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubEnv('NAVIDAD_ENVIO', '1')
+  vi.stubEnv('NAVIDAD_ENVIO', '')
   tablas = {
     conversations: [
       { id: 'c', account_id: 'a', user_id: 'u', contact_id: 'k', channel: 'whatsapp', status: 'open', last_message_at: en(900).toISOString() },
@@ -84,7 +84,7 @@ beforeEach(() => {
 
 describe('navidadAtiende', () => {
   it('apagado: nunca', async () => {
-    vi.stubEnv('NAVIDAD_ENVIO', '')
+    vi.stubEnv('NAVIDAD_ENVIO', '0')
     expect(await navidadAtiende(db, 'c', 'k', en(900))).toBe(false)
     expect(await responderBotonNavidad(db, chat, { botonId: 'nav24_lima', plantilla: null, texto: '' }, en(900))).toBe(false)
   })
