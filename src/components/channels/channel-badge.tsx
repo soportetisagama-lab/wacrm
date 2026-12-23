@@ -116,8 +116,12 @@ export function socialIdentity(contact: {
   channel?: string | null;
   channel_username?: string | null;
   channel_user_id?: string | null;
+  name?: string | null;
 }): string | null {
   if (contact.channel_username) return `@${contact.channel_username}`;
+  // Instagram commenters who haven't written yet: older rows only have
+  // the handle as their name.
+  if (contact.channel === 'instagram' && /^@\S+$/.test(contact.name ?? '')) return contact.name!;
   if (contact.channel_user_id) return `ID ${contact.channel_user_id}`;
   return null;
 }

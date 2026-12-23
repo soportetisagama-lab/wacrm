@@ -41,6 +41,10 @@ export async function findOrCreateSocialContact(
 
   const label = CHANNEL_LABEL[channel]
   const placeholderName = `Usuario de ${label}`
+  // An Instagram comment is signed "@username", so the handle is known
+  // before the person writes. Facebook never shares one.
+  const commentUsername =
+    channel === 'instagram' && fromComment?.name?.startsWith('@') ? fromComment.name.slice(1) || null : null
 
   // Graph profile lookup is Meta-only; TikTok webhooks carry no name, so
   // a TikTok contact starts as "Usuario de TikTok" (editable by the team).
@@ -77,6 +81,14 @@ export async function findOrCreateSocialContact(
     // expiring CDN. Retry the lookup, at most once a day per sender.
     const needsName = existing.name === placeholderName
     const needsAvatar = !isStoredSocialAvatar(existing.avatar_url)
+    if (commentUsername && !existing.channel_username) {
+      const { error } = await db
+        .from('contacts')
+        .update({ channel_username: commentUsername })
+        .eq('id', existing.id)
+      if (error) console.error('[social] username update failed:', error.message)
+      else existing.channel_username = commentUsername
+    }
     if (!needsName && !needsAvatar) return { contact: existing, wasCreated: false }
     if (!isMetaSocialChannel(channel) || (!fromComment && !shouldRetryProfile(`${channel}:${senderId}`))) {
       return { contact: existing, wasCreated: false }
@@ -116,7 +128,7 @@ export async function findOrCreateSocialContact(
       phone: null,
       channel: channel,
       channel_user_id: senderId,
-      channel_username: profile?.username ?? null,
+      channel_username: profile?.username ?? commentUsername,
       name,
     })
     .select()

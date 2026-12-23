@@ -145,6 +145,23 @@ describe('processSocialComment', () => {
     expect(tables.contacts[0].name).toBe('Ana P.')
   })
 
+  it('keeps the Instagram @username from the comment before the person writes', async () => {
+    fetchSocialProfile.mockResolvedValue(null)
+    const ig = { channel: 'instagram' as const, commenterName: '@ana.p' }
+    const { db, tables } = fakeDb({ social_channel_configs: [cfg({ channel: 'instagram' })] })
+    await processSocialComment(db, comment(ig), NOW)
+    expect(tables.contacts[0]).toMatchObject({ name: '@ana.p', channel_username: 'ana.p' })
+
+    // A contact created before the handle was kept gets it too.
+    const old = fakeDb({
+      social_channel_configs: [cfg({ channel: 'instagram' })],
+      contacts: [{ id: 'contact-1', account_id: 'acct-1', channel: 'instagram', channel_user_id: 'PSID-9', name: '@ana.p', channel_username: null }],
+    })
+    await processSocialComment(old.db, comment(ig), NOW)
+    expect(old.tables.contacts).toHaveLength(1)
+    expect(old.tables.contacts[0].channel_username).toBe('ana.p')
+  })
+
   it('stores the private reply in the commenter conversation and waits for the number', async () => {
     const { db, tables } = fakeDb({
       social_channel_configs: [cfg()],
