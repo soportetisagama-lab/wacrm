@@ -275,7 +275,10 @@ export const HORARIO_DERIVACION: HorarioDerivacion = {
   },
   almuerzo: ['12:45', '14:00'],
   // Feriados de Perú (lib/feriados-peru.ts): solo con FERIADOS_PAUSAN_DERIVACION=1.
-  esFeriado: (fecha) => feriadosPausanDerivacion() && esFeriado(fecha),
+  // Del 24 al 27 de diciembre de 2026 no hay asesores: todo espera en la cola
+  // hasta el lunes 28 a las 8:00.
+  esFeriado: (fecha) =>
+    (fecha >= '2026-12-24' && fecha <= '2026-12-27') || (feriadosPausanDerivacion() && esFeriado(fecha)),
 }
 
 const DIAS: Record<string, 0 | 1 | 2 | 3 | 4 | 5 | 6> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }

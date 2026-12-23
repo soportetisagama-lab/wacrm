@@ -11,6 +11,8 @@ import {
   respuestaBoton,
   type FilaMensaje,
 } from './estado'
+import { dentroDeHorario } from '@/lib/derivacion-auto'
+
 import { MENSAJE_24, PASOS_NAVIDAD, REGRESO_ASESORES, TEXTO_RECORDATORIO, VENTANA_MIN } from './secuencia'
 import { detectarUbicacion } from './ubicacion'
 
@@ -55,8 +57,9 @@ function recorrer(inicio: number, responde: (n: number) => number | null) {
 }
 
 describe('navidadEnCurso', () => {
-  const env = { NAVIDAD_ENVIO: '1' }
-  it('apagado sin el interruptor', () => expect(navidadEnCurso(new Date('2026-12-25T15:00:00Z'), {})).toBe(false))
+  const env = {}
+  it('NAVIDAD_ENVIO=0 lo apaga', () =>
+    expect(navidadEnCurso(new Date('2026-12-25T15:00:00Z'), { NAVIDAD_ENVIO: '0' })).toBe(false))
   it.each([
     ['2026-12-24T04:59:00Z', false],
     ['2026-12-24T05:00:00Z', true],
@@ -157,3 +160,11 @@ it.each([
   ['Soy de Cusco pero el proyecto es en Lima', null],
   ['quiero una cocina', null],
 ])('detectarUbicacion %s => %s', (t, v) => expect(detectarUbicacion(t)).toBe(v))
+
+it.each([
+  ['2026-12-23T16:00:00Z', true],
+  ['2026-12-24T16:00:00Z', false],
+  ['2026-12-26T16:00:00Z', false],
+  ['2026-12-28T12:59:00Z', false],
+  ['2026-12-28T13:00:00Z', true],
+])('derivación en %s => %s', (f, v) => expect(dentroDeHorario(new Date(f))).toBe(v))
