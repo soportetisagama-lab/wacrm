@@ -137,6 +137,9 @@ function formatShortTimeAgo(date: Date): string {
   return new Intl.DateTimeFormat("es", { day: "2-digit", month: "2-digit" }).format(date);
 }
 
+/** Rows drawn at first, and added each time the end of the list is near. */
+const ROWS_PER_STEP = 60;
+
 export function ConversationList({
   activeConversationId,
   onSelect,
@@ -318,7 +321,6 @@ export function ConversationList({
       // First load: the most recent chats first, so the list shows in a
       // second while the full read (below) continues. Merged like any
       // read; the full one replaces it when it lands.
-      let quickShown = false;
       if (!hasLoadedListRef.current) {
         const { data: recent, error: recentErr } = await supabase
           .from("conversations")
@@ -328,7 +330,6 @@ export function ConversationList({
         if (cancelled) return;
         if (!recentErr && recent && recent.length) {
           onConversationsLoadedRef.current(normalizeConversations(recent), knownAtStart);
-          quickShown = true;
           setLoading(false);
         }
       }
@@ -366,8 +367,8 @@ export function ConversationList({
         // A first load keeps whatever pages arrived, better than an empty
         // list; a refetch keeps the list already on screen.
         if (rows.length === 0 || hasLoadedListRef.current) {
-          // Only the first 100 (quick load) on screen: say the rest failed.
-          if (!hasLoadedListRef.current && quickShown) toast.error(tRef.current("loadPartialFailed"));
+          // Nothing, or only the first 100 (quick load), on screen: say so.
+          if (!hasLoadedListRef.current) toast.error(tRef.current("loadPartialFailed"));
           setLoading(false);
           return;
         }
@@ -570,6 +571,34 @@ export function ConversationList({
     rest.sort((a, b) => activityTime(b) - activityTime(a));
     return [...pinned, ...rest];
   }, [filtered, pinnedAt]);
+
+  // Only the first rows are drawn, more as the list is scrolled: drawing the
+  // 2000+ chats at once froze the page each time the search was cleared.
+  // Back to the first ones whenever the search or a filter changes.
+  const [visibleRows, setVisibleRows] = useState(ROWS_PER_STEP);
+  const filterKey = JSON.stringify([
+    search, filter, activeChannelFilter, selectedTagIds, selectedCompany, selectedAgentId,
+  ]);
+  const [rowsFilterKey, setRowsFilterKey] = useState(filterKey);
+  if (rowsFilterKey !== filterKey) {
+    setRowsFilterKey(filterKey);
+    setVisibleRows(ROWS_PER_STEP);
+  }
+  const hasMoreRows = sorted.length > visibleRows;
+  const moreRowsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = moreRowsRef.current;
+    if (!el) return;
+    // Re-created after each step, so it fires again if the end is still near.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setVisibleRows((n) => n + ROWS_PER_STEP);
+      },
+      { root: el.closest("[data-slot=scroll-area-viewport]"), rootMargin: "800px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMoreRows, visibleRows, loading]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -1018,7 +1047,7 @@ export function ConversationList({
           </div>
         ) : (
           <div className={cn("flex flex-col gap-2", embedded ? "p-3" : "px-3 pb-3")}>
-            {sorted.map((conv) => (
+            {sorted.slice(0, visibleRows).map((conv) => (
               <ConversationItem
                 key={conv.id}
                 conversation={conv}
@@ -1042,6 +1071,7 @@ export function ConversationList({
                 }
               />
             ))}
+            {hasMoreRows && <div ref={moreRowsRef} aria-hidden className="h-px shrink-0" />}
           </div>
         )}
       </ScrollArea>
