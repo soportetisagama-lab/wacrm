@@ -5,7 +5,7 @@ import type { InteractiveButtonsPayload } from '@/lib/whatsapp/interactive'
 //
 // Del 24 al 27 no hay asesores. Cada mensaje lleva botones para que el
 // cliente responda y WhatsApp renueve la ventana de 24 horas del chat.
-// "Probar bot" la simula; el envío real (envio.ts) solo con NAVIDAD_ENVIO=1.
+// "Probar bot" la simula; el envío real (envio.ts) va del 24 al 28.
 //
 // Los tiempos son minutos desde el 24 de diciembre, 00:00 (hora de Lima).
 // ============================================================

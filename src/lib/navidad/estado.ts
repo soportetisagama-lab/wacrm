@@ -45,12 +45,12 @@ export function minutoNavidad(fecha: Date): number {
   return Math.floor((fecha.getTime() - INICIO_MS) / 60_000)
 }
 
-/** Interruptor NAVIDAD_ENVIO=1 y fecha entre el 24 (00:00) y el lunes 28 (08:00). */
+/** Encendido por fecha (NAVIDAD_ENVIO=0 lo apaga): entre el 24 (00:00) y el lunes 28 (08:00). */
 export function navidadEnCurso(
   ahora: Date = new Date(),
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  if (env.NAVIDAD_ENVIO?.trim() !== '1') return false
+  if (env.NAVIDAD_ENVIO?.trim() === '0') return false
   const minuto = minutoNavidad(ahora)
   return minuto >= 0 && minuto < REGRESO_ASESORES
 }
