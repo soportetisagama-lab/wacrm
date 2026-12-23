@@ -5,7 +5,7 @@ import type { InteractiveButtonsPayload } from '@/lib/whatsapp/interactive'
 //
 // Del 24 al 27 no hay asesores. Cada mensaje lleva botones para que el
 // cliente responda y WhatsApp renueve la ventana de 24 horas del chat.
-// Por ahora solo se usa en "Probar bot": nada de esto se envía.
+// "Probar bot" la simula; el envío real (envio.ts) solo con NAVIDAD_ENVIO=1.
 //
 // Los tiempos son minutos desde el 24 de diciembre, 00:00 (hora de Lima).
 // ============================================================
@@ -50,7 +50,7 @@ export const MENSAJE_24: InteractiveButtonsPayload = {
   ],
 }
 
-const RESPUESTAS_24: Record<string, string> = {
+export const RESPUESTAS_24: Record<string, string> = {
   nav24_lima:
     '🎄 ¡Gracias! Anotamos que estás en Lima. Un asesor especializado estará disponible el lunes 28 de diciembre. 🎅',
   nav24_provincia:
@@ -153,7 +153,7 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
 ]
 
 /** Hora de envío del 25 y el 27, en minutos del día. */
-function horaPreferida(horaHabitual: number): number {
+export function horaPreferida(horaHabitual: number): number {
   return Math.min(Math.max(horaHabitual - 3 * HORA, 13 * HORA), 15 * HORA)
 }
 
