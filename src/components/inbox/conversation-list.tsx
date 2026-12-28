@@ -44,6 +44,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ConversationTagsDialog } from "./conversation-tags-dialog";
 import { MessageSearchResults } from "./message-search-results";
 import { HighlightedText } from "./highlighted-text";
+import { useDraft } from "@/lib/inbox/drafts";
 import {
   MESSAGE_SEARCH_MIN,
   highlightParts,
@@ -1090,6 +1091,7 @@ export function ConversationList({
                 embedded={embedded}
                 isPinned={pinnedAt.has(conv.id)}
                 highlight={messageQuery}
+                userId={user?.id}
                 onTogglePin={handleTogglePin}
                 assignedAgentName={
                   // An Asesor already knows their own chats are theirs —
@@ -1137,6 +1139,8 @@ interface ConversationItemProps {
   isPinned: boolean;
   /** What is typed in the search box, shown in bold in the row. */
   highlight: string;
+  /** Whose unsent text to show ("Borrador: …"). */
+  userId: string | undefined;
   onTogglePin: (conversationId: string) => void;
   /** Web only (see the render call) — null when unassigned. */
   assignedAgentName: string | null;
@@ -1154,11 +1158,15 @@ const ConversationItem = memo(function ConversationItem({
   embedded = false,
   isPinned,
   highlight,
+  userId,
   onTogglePin,
   assignedAgentName,
   badgeTags,
 }: ConversationItemProps) {
   const contact = conversation.contact;
+  // The open chat already shows it in the text box.
+  const [draftText] = useDraft(userId, conversation.id);
+  const draft = isActive ? "" : draftText.trim();
   const displayName =
     contact?.name || contact?.phone || contact?.whatsapp_user_id || t("unknown");
   const initials = displayName.charAt(0).toUpperCase();
@@ -1345,7 +1353,11 @@ const ConversationItem = memo(function ConversationItem({
               embedded ? "text-[13px] text-muted-foreground/80" : "text-xs"
             )}
           >
-            {highlight && conversation.last_message_text ? (
+            {draft && !highlight ? (
+              <>
+                <span className="font-semibold text-destructive">{t("draft")}</span> {draft}
+              </>
+            ) : highlight && conversation.last_message_text ? (
               <HighlightedText
                 parts={snippetParts(
                   { content_text: conversation.last_message_text, transcript: null },

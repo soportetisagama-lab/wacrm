@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 import type { Message, MessageReaction } from "@/types";
 import {
@@ -39,6 +40,8 @@ interface MessageBubbleProps {
   } | null;
   /** Briefly true after a quote jumped here, to flash the bubble. */
   highlighted?: boolean;
+  /** Opened from the inbox search: the whole bubble in red. */
+  searchHit?: boolean;
   reactions?: MessageReaction[];
   currentUserId?: string;
   onToggleReaction?: (emoji: string) => void;
@@ -190,10 +193,26 @@ function MessageContent({
   }
 }
 
+/** Red bubble with white text. The theme's own colors are redefined inside
+ *  the bubble, so its quote, time, links and buttons stay readable too. */
+const SEARCH_HIT_RED = "#dc2626";
+const SEARCH_HIT_COLORS = {
+  ours: { "--primary": SEARCH_HIT_RED, "--primary-foreground": "#fff" } as CSSProperties,
+  customer: {
+    "--card": SEARCH_HIT_RED,
+    "--foreground": "#fff",
+    "--muted": "rgb(255 255 255 / 0.2)",
+    "--muted-foreground": "rgb(255 255 255 / 0.85)",
+    "--primary": "#fff",
+    "--primary-foreground": SEARCH_HIT_RED,
+  } as CSSProperties,
+};
+
 export function MessageBubble({
   message,
   reply,
   highlighted = false,
+  searchHit = false,
   reactions,
   currentUserId,
   onToggleReaction,
@@ -219,11 +238,12 @@ export function MessageBubble({
           // max-w-full: never wider than the row's width cap, even when
           // the content (e.g. a long file name) would like to be.
           "relative max-w-full rounded-[18px] px-3.5 py-2 transition-shadow duration-500",
-          highlighted && "ring-2 ring-amber-400 ring-offset-2 ring-offset-background",
+          highlighted && !searchHit && "ring-2 ring-amber-400 ring-offset-2 ring-offset-background",
           isAgent
             ? "rounded-br-md bg-primary text-primary-foreground shadow-sm"
             : "rounded-bl-md bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]",
         )}
+        style={searchHit ? SEARCH_HIT_COLORS[isAgent ? "ours" : "customer"] : undefined}
       >
         {reply && (
           <ReplyQuote
