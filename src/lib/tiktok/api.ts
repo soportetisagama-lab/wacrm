@@ -1,6 +1,6 @@
 // ============================================================
-// TikTok API for Business — Business Messaging (DMs of the TikTok
-// Business account). EVERY TikTok endpoint, field name and header the CRM
+// TikTok API for Business — comments (Accounts API) and DMs (Business
+// Messaging) of the TikTok Business account. EVERY TikTok endpoint, field name and header the CRM
 // uses lives in this file, so that when the app "SAGAMA INOX" is approved
 // in TikTok for Business Developers (business-api.tiktok.com) only this
 // module has to be checked against the docs.
@@ -22,9 +22,18 @@ export const TIKTOK_API_BASE = 'https://business-api.tiktok.com/open_api/v1.3'
 // de la cuenta TikTok (la que muestra el portal en "Authorization URL").
 export const TIKTOK_AUTHORIZE_URL = 'https://www.tiktok.com/v2/auth/authorize/'
 
-// TODO verificar con docs cuando la app esté aprobada: permisos de mensajería.
+// Only what TikTok approved for the app: asking for anything else (such as
+// biz.message.*, still under review) makes the whole authorization fail.
 // Se pueden cambiar sin tocar código con TIKTOK_SCOPES (separados por coma).
-export const TIKTOK_DEFAULT_SCOPES = ['user.info.basic', 'biz.message.read', 'biz.message.send']
+export const TIKTOK_DEFAULT_SCOPES = [
+  'user.info.basic',
+  'user.info.username',
+  'comment.list',
+  'comment.list.manage',
+  'video.list',
+]
+/** Without it comments can't be hidden or answered. */
+export const TIKTOK_COMMENT_SCOPE = 'comment.list.manage'
 
 // TODO verificar con docs cuando la app esté aprobada: rutas de la API.
 export const TIKTOK_PATHS = {
@@ -36,6 +45,13 @@ export const TIKTOK_PATHS = {
   profile: 'business/get/',
   /** Send a DM. */
   send: 'business/message/send/',
+  /** Latest public posts of the account. */
+  videos: 'business/video/list/',
+  comments: 'business/comment/list/',
+  hideComment: 'business/comment/hide/',
+  replyComment: 'business/comment/reply/create/',
+  /** App-wide webhook subscription. */
+  webhook: 'business/webhook/update/',
 } as const
 
 /** Path of our OAuth callback. Registered in the TikTok portal as the redirect URL. */
@@ -286,6 +302,128 @@ export async function sendTikTokText(args: {
   // Without an id the message still went out: keep a local one so the
   // bubble can be stored (it's only used to match replies/statuses).
   return id || `tt_${crypto.randomUUID()}`
+}
+
+// ---- Comments ---------------------------------------------------------
+
+export interface TikTokComment {
+  commentId: string
+  videoId: string
+  /** "@username", or the display name. */
+  author: string | null
+  text: string | null
+  /** ms */
+  createdAt: number
+  /** Written by the account itself. */
+  owner: boolean
+  hidden: boolean
+}
+
+interface RawComment {
+  comment_id?: string
+  video_id?: string
+  create_time?: string | number
+  text?: string
+  owner?: boolean
+  status?: string
+  username?: string
+  display_name?: string
+}
+
+/** Ids of the 20 latest posts. */
+export async function listTikTokVideoIds(args: { accessToken: string; businessId: string }): Promise<string[]> {
+  const d = await tiktokFetch<{ videos?: { item_id?: string }[] }>(TIKTOK_PATHS.videos, {
+    accessToken: args.accessToken,
+    query: { business_id: args.businessId, fields: JSON.stringify(['item_id']), max_count: '20' },
+  })
+  return (d.videos ?? []).flatMap((v) => (v.item_id ? [v.item_id] : []))
+}
+
+/** The given comments or replies, or the 30 newest comments of the video. */
+export async function listTikTokComments(args: {
+  accessToken: string
+  businessId: string
+  videoId: string
+  commentIds?: string[]
+}): Promise<TikTokComment[]> {
+  const d = await tiktokFetch<{ comments?: RawComment[] }>(TIKTOK_PATHS.comments, {
+    accessToken: args.accessToken,
+    query: {
+      business_id: args.businessId,
+      video_id: args.videoId,
+      ...(args.commentIds
+        ? { comment_ids: JSON.stringify(args.commentIds) }
+        : { sort_field: 'create_time', sort_order: 'desc', max_count: '30' }),
+    },
+  })
+  return (d.comments ?? []).flatMap((c) =>
+    c.comment_id
+      ? [
+          {
+            commentId: String(c.comment_id),
+            videoId: args.videoId,
+            author: c.username ? `@${c.username}` : (c.display_name ?? null),
+            text: c.text ?? null,
+            createdAt: Number(c.create_time) * 1000 || Date.now(),
+            owner: c.owner === true,
+            hidden: c.status === 'HIDDEN',
+          },
+        ]
+      : [],
+  )
+}
+
+export async function setTikTokCommentHidden(args: {
+  accessToken: string
+  businessId: string
+  videoId: string
+  commentId: string
+  hidden: boolean
+}): Promise<void> {
+  await tiktokFetch(TIKTOK_PATHS.hideComment, {
+    method: 'POST',
+    accessToken: args.accessToken,
+    body: {
+      business_id: args.businessId,
+      video_id: args.videoId,
+      comment_id: args.commentId,
+      action: args.hidden ? 'HIDE' : 'UNHIDE',
+    },
+  })
+}
+
+/** Public reply under a comment. Returns its id. */
+export async function replyToTikTokComment(args: {
+  accessToken: string
+  businessId: string
+  videoId: string
+  commentId: string
+  text: string
+}): Promise<string> {
+  const d = await tiktokFetch<{ comment_id?: string }>(TIKTOK_PATHS.replyComment, {
+    method: 'POST',
+    accessToken: args.accessToken,
+    body: {
+      business_id: args.businessId,
+      video_id: args.videoId,
+      comment_id: args.commentId,
+      text: args.text,
+    },
+  })
+  return d.comment_id || `tt_${crypto.randomUUID()}`
+}
+
+/** Asks TikTok to deliver `comment.update` for every connected account. */
+export async function subscribeTikTokComments(args: { env: TikTokEnv; callbackUrl: string }): Promise<void> {
+  await tiktokFetch(TIKTOK_PATHS.webhook, {
+    method: 'POST',
+    body: {
+      app_id: args.env.appId,
+      secret: args.env.appSecret,
+      event_type: 'COMMENT',
+      callback_url: args.callbackUrl,
+    },
+  })
 }
 
 // ---- Webhook signature ------------------------------------------------

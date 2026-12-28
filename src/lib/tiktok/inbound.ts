@@ -1,4 +1,5 @@
 // ============================================================
+// Comments (`comment.update`) go to ./comments.
 // Inbound TikTok DMs: parse the delivery (./parse) and hand each event
 // to the shared social pipeline (lib/social/inbound.ts →
 // processSocialEvent): account by (channel 'tiktok', business id),
@@ -9,9 +10,12 @@
 
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { processSocialEvent } from '@/lib/social/inbound'
+import { parseTikTokCommentUpdate, processTikTokCommentUpdate } from './comments'
 import { parseTikTokWebhook } from './parse'
 
 export async function processTikTokWebhookBody(body: unknown): Promise<void> {
+  const update = parseTikTokCommentUpdate(body)
+  if (update) return processTikTokCommentUpdate(supabaseAdmin(), update)
   for (const event of parseTikTokWebhook(body)) {
     try {
       await processSocialEvent(supabaseAdmin(), event)

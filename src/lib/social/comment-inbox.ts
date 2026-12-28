@@ -7,11 +7,15 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { isMetaSocialChannel, META_SOCIAL_CHANNELS, type MetaSocialChannel } from '@/lib/channels/types'
+import { isSocialChannel, SOCIAL_CHANNELS, type SocialChannel } from '@/lib/channels/types'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
+import { replyToTikTokComment, TikTokApiError } from '@/lib/tiktok/api'
+import { applyTikTokHidden } from '@/lib/tiktok/comments'
+import { tiktokAccessToken } from '@/lib/tiktok/send'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { GraphApiError, replyToComment } from './graph'
 import { applyHidden, loadModerationSettings, type ModerationMode } from './moderation'
+import type { SocialConfigRow } from './send'
 
 export const COMMENT_LIST_LIMIT = 100
 export const MANUAL_REPLY_MAX_LENGTH = 900
@@ -23,7 +27,7 @@ export const MANUAL_REPLY_MAX_LENGTH = 900
 export const manualCommenterId = (commentId: string) => `manual:${commentId}`
 
 export interface ReviewedComment {
-  channel: MetaSocialChannel
+  channel: SocialChannel
   comment_id: string
   post_id: string | null
   commenter_name: string | null
@@ -45,7 +49,7 @@ export interface ReviewedComment {
 
 export interface CommentInbox {
   mode: ModerationMode
-  /** The line has a Facebook page or Instagram account connected. */
+  /** The line has a Facebook page, Instagram or TikTok account connected. */
   connected: boolean
   items: ReviewedComment[]
 }
@@ -70,7 +74,7 @@ export async function loadCommentInbox(db: SupabaseClient, accountId: string): P
       .select('channel')
       .eq('account_id', accountId)
       .eq('enabled', true)
-      .in('channel', [...META_SOCIAL_CHANNELS]),
+      .in('channel', [...SOCIAL_CHANNELS]),
     rows.length === 0
       ? { data: [] }
       : db
@@ -95,13 +99,13 @@ export async function loadCommentInbox(db: SupabaseClient, accountId: string): P
 }
 
 export type CommentAction =
-  | { action: 'hide' | 'show'; channel: MetaSocialChannel; commentId: string }
-  | { action: 'reply'; channel: MetaSocialChannel; commentId: string; text: string }
+  | { action: 'hide' | 'show'; channel: SocialChannel; commentId: string }
+  | { action: 'reply'; channel: SocialChannel; commentId: string; text: string }
 
 /** Validates an untrusted body: { action, channel, comment_id, text? }. */
 export function parseCommentAction(body: unknown): CommentAction | { error: string } {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
-  if (!isMetaSocialChannel(b.channel) || typeof b.comment_id !== 'string' || !b.comment_id) {
+  if (!isSocialChannel(b.channel) || typeof b.comment_id !== 'string' || !b.comment_id) {
     return { error: 'Solicitud inválida.' }
   }
   const target = { channel: b.channel, commentId: b.comment_id }
@@ -118,7 +122,7 @@ export function parseCommentAction(body: unknown): CommentAction | { error: stri
 export type ActionResult = { ok: true } | { ok: false; status: number; error: string }
 
 /**
- * Runs the action in Meta and records it. Only on comments already
+ * Runs the action in Meta or TikTok and records it. Only on comments already
  * recorded for `accountId`. `userId` is null when it comes from the hub:
  * that person has no user on this line.
  */
@@ -140,17 +144,21 @@ export async function runCommentAction(
 
   const { data: cfg } = await db
     .from('social_channel_configs')
-    .select('access_token')
+    .select('*')
     .eq('account_id', accountId)
     .eq('channel', input.channel)
     .maybeSingle()
-  const config = cfg as { access_token: string } | null
+  const config = cfg as SocialConfigRow | null
   if (!config) return { ok: false, status: 400, error: 'La cuenta ya no está conectada.' }
+  const network = input.channel === 'tiktok' ? 'TikTok' : 'Meta'
 
   if (input.action !== 'reply') {
     const hidden = input.action === 'hide'
-    const failure = await applyHidden(config, input.channel, input.commentId, hidden)
-    if (failure) return { ok: false, status: 502, error: `Meta no aplicó el cambio: ${failure}` }
+    const failure =
+      input.channel === 'tiktok'
+        ? await applyTikTokHidden(config, row.post_id, input.commentId, hidden)
+        : await applyHidden(config, input.channel, input.commentId, hidden)
+    if (failure) return { ok: false, status: 502, error: `${network} no aplicó el cambio: ${failure}` }
     const { error } = await db
       .from('social_comment_moderation')
       .update({ hidden, hide_error: null, reviewed_by: userId, reviewed_at: new Date().toISOString() })
@@ -163,25 +171,34 @@ export async function runCommentAction(
 
   let replyId: string
   try {
-    replyId = await replyToComment({
-      channel: input.channel,
-      commentId: input.commentId,
-      message: input.text,
-      accessToken: decrypt(config.access_token),
-    })
+    replyId =
+      input.channel === 'tiktok'
+        ? await replyToTikTokComment({
+            accessToken: await tiktokAccessToken(config),
+            businessId: config.external_id,
+            videoId: row.post_id ?? '',
+            commentId: input.commentId,
+            text: input.text,
+          })
+        : await replyToComment({
+            channel: input.channel,
+            commentId: input.commentId,
+            message: input.text,
+            accessToken: decrypt(config.access_token),
+          })
   } catch (err) {
-    // No error code from Meta (time out, network): it may be published.
-    if (err instanceof GraphApiError && err.code === null) {
+    // No error code (time out, network): it may be published.
+    if ((err instanceof GraphApiError || err instanceof TikTokApiError) && err.code === null) {
       return {
         ok: false,
         status: 504,
-        error: 'Meta no confirmó la respuesta. Revisa el comentario en la publicación antes de volver a enviarla.',
+        error: `${network} no confirmó la respuesta. Revisa el comentario en la publicación antes de volver a enviarla.`,
       }
     }
     return {
       ok: false,
       status: 502,
-      error: `Meta no publicó la respuesta: ${err instanceof Error ? err.message : 'error desconocido'}`,
+      error: `${network} no publicó la respuesta: ${err instanceof Error ? err.message : 'error desconocido'}`,
     }
   }
   const sent = { public_reply_id: replyId, public_sent_at: new Date().toISOString(), public_error: null }

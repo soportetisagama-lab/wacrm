@@ -19,6 +19,7 @@ interface TikTokStatus {
     username: string | null;
     enabled: boolean;
     show_to_agents: boolean;
+    hide_bad_comments: boolean;
     refresh_expires_at: string | null;
     updated_at: string;
   } | null;
@@ -38,6 +39,7 @@ const RESULT_KEYS = {
   token: 'resultToken',
   taken: 'resultTaken',
   save: 'resultSave',
+  scope: 'resultScope',
 } as const;
 
 /**
@@ -195,6 +197,18 @@ export function TikTokConfig() {
                 onCheckedChange={(checked) => void patch({ enabled: checked })}
                 disabled={busy}
                 aria-label={t('enabledLabel')}
+              />
+            </div>
+            <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+              <div>
+                <p className="text-sm font-medium text-foreground">{t('hideCommentsLabel')}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{t('hideCommentsHint')}</p>
+              </div>
+              <Switch
+                checked={conn.hide_bad_comments}
+                onCheckedChange={(checked) => void patch({ hide_bad_comments: checked })}
+                disabled={busy || !conn.enabled}
+                aria-label={t('hideCommentsLabel')}
               />
             </div>
             {/* Fixed rule (migration 102): everyone except Asesores. No toggle. */}
