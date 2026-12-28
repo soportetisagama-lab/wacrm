@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { createClient } from "@/lib/supabase/client";
 import {
   MESSAGE_SEARCH_LIMIT,
   searchMessages,
@@ -53,7 +52,7 @@ export function MessageSearchResults({
     const abort = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const hits = await searchMessages(createClient(), query, {
+        const hits = await searchMessages(query, {
           onlyCustomer,
           assignedAgentId,
           signal: abort.signal,
