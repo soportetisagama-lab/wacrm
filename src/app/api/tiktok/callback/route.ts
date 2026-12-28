@@ -4,7 +4,15 @@ import { requireRole } from '@/lib/auth/account'
 import { getBaseUrl } from '@/lib/http/base-url'
 import { encrypt } from '@/lib/whatsapp/encryption'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
-import { exchangeAuthCode, fetchBusinessProfile, tiktokEnv, tiktokRedirectUri } from '@/lib/tiktok/api'
+import {
+  TIKTOK_COMMENT_SCOPE,
+  TIKTOK_WEBHOOK_PATH,
+  exchangeAuthCode,
+  fetchBusinessProfile,
+  subscribeTikTokComments,
+  tiktokEnv,
+  tiktokRedirectUri,
+} from '@/lib/tiktok/api'
 import { TIKTOK_STATE_COOKIE, verifyOAuthState } from '@/lib/tiktok/oauth-state'
 
 // OAuth callback of "Conectar con TikTok". Registered in the TikTok portal
@@ -88,5 +96,13 @@ export async function GET(request: NextRequest) {
     // Most likely migration 087 (refresh_token columns) hasn't run yet.
     return back('save')
   }
+  try {
+    await subscribeTikTokComments({ env, callbackUrl: `${base.replace(/\/+$/, '')}${TIKTOK_WEBHOOK_PATH}` })
+  } catch (err) {
+    // The sweep (lib/tiktok/comments) still finds the comments, only later.
+    console.error('[tiktok callback] comment webhook not subscribed:', err instanceof Error ? err.message : err)
+  }
+  // The person can untick permissions on TikTok's screen.
+  if (tokens.scope && !tokens.scope.includes(TIKTOK_COMMENT_SCOPE)) return back('scope')
   return back('connected')
 }
