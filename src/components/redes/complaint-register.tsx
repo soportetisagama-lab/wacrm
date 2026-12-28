@@ -14,9 +14,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { CHANNEL_LABEL } from '@/lib/channels/types';
 import type { Complaint, ComplaintStatus } from '@/lib/social/complaints';
 import { cn } from '@/lib/utils';
+import { NetworkPill } from './network-mark';
 
 const STATUSES: ComplaintStatus[] = ['pending', 'in_progress', 'resolved'];
 const BADGE: Record<ComplaintStatus, 'destructive' | 'default' | 'secondary'> =
@@ -212,7 +212,7 @@ export function ComplaintRegister({
                               {c.commenter_name ?? t('noName')}
                             </span>
                           )}
-                          <span>{CHANNEL_LABEL[c.channel]}</span>
+                          <NetworkPill channel={c.channel} />
                           <span>
                             {format(
                               parseISO(c.commented_at),

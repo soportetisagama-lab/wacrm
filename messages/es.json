@@ -2942,6 +2942,9 @@
     "subtitle": "Comentarios de Facebook, Instagram y TikTok de todas las líneas",
     "noAccess": "No tienes acceso a esta página.",
     "line": "Línea",
+    "network": "Red social",
+    "allNetworks": "Todas",
+    "complaintCount": "{count, plural, =0 {Sin reclamos} one {# reclamo o aviso} other {# reclamos y avisos}}",
     "allLines": "Todas",
     "show": "Ver",
     "view": {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
+  Check,
   ExternalLink,
   Eye,
   EyeOff,
@@ -22,10 +23,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
-import { CHANNEL_LABEL } from '@/lib/channels/types';
+import { CHANNEL_LABEL, type SocialChannel } from '@/lib/channels/types';
 import type { HubComment, HubLine } from '@/lib/social/hub';
 import { cn } from '@/lib/utils';
 import { ComplaintRegister } from './complaint-register';
+import { NETWORK_STYLE, NetworkGlyph, NetworkPill } from './network-mark';
 
 const REFRESH_MS = 60_000;
 const REPLY_MAX = 900;
@@ -38,6 +40,13 @@ const LINE_DOT: Record<string, string> = {
   retail: 'bg-orange-500',
   industrial: 'bg-blue-900',
 };
+
+/** Facebook first, then the order of the subtitle. */
+const NETWORKS = [
+  'messenger',
+  'instagram',
+  'tiktok',
+] as const satisfies readonly SocialChannel[];
 
 const VIEWS = ['all', 'complaints', 'hidden'] as const;
 type View = (typeof VIEWS)[number];
@@ -52,6 +61,19 @@ const CATEGORIES = [
   'elogio',
   'otro',
 ] as const;
+
+const CATEGORY_TINT: Partial<Record<string, string>> = {
+  consulta: 'bg-sky-500/15 text-sky-700 [[data-mode=dark]_&]:text-sky-300',
+  duda: 'bg-amber-500/15 text-amber-700 [[data-mode=dark]_&]:text-amber-300',
+  critica:
+    'bg-orange-500/15 text-orange-700 [[data-mode=dark]_&]:text-orange-300',
+  elogio:
+    'bg-emerald-500/15 text-emerald-700 [[data-mode=dark]_&]:text-emerald-300',
+};
+
+/** "@torosil" → "T". */
+const initialOf = (name: string | null) =>
+  name?.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase() ?? '?';
 
 const keyOf = (i: HubComment) => `${i.line}:${i.channel}:${i.comment_id}`;
 
@@ -73,6 +95,7 @@ export function SocialHub() {
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [line, setLine] = useState('all');
+  const [network, setNetwork] = useState<'all' | SocialChannel>('all');
   const [view, setView] = useState<View>('all');
   const [section, setSection] = useState<'comments' | 'register'>('comments');
   const [busy, setBusy] = useState<string | null>(null);
@@ -163,7 +186,10 @@ export function SocialHub() {
 
   const items = data?.items ?? [];
   const ofLine = items.filter((i) => line === 'all' || i.line === line);
-  const shown = ofLine.filter((i) => inView(i, view));
+  const ofNetwork = ofLine.filter(
+    (i) => network === 'all' || i.channel === network
+  );
+  const shown = ofNetwork.filter((i) => inView(i, view));
   const down = data?.lines.filter((l) => l.status === 'error') ?? [];
   const labelOf = (id: string) =>
     data?.lines.find((l) => l.id === id)?.label ?? id;
@@ -245,6 +271,70 @@ export function SocialHub() {
             {section === 'comments' && (
               <div
                 role="group"
+                aria-label={t('network')}
+                className="grid grid-cols-2 gap-3 py-2 lg:grid-cols-4"
+              >
+                {(['all', ...NETWORKS] as const).map((n) => {
+                  const list = ofLine.filter(
+                    (i) => n === 'all' || i.channel === n
+                  );
+                  const complaints = list.filter((i) =>
+                    inView(i, 'complaints')
+                  ).length;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={network === n}
+                      onClick={() => setNetwork(n)}
+                      className={cn(
+                        'focus-visible:ring-ring ring-offset-background relative isolate flex items-center gap-3 overflow-hidden rounded-2xl p-3 text-left text-white shadow-sm ring-offset-2 transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:ring-2 focus-visible:outline-none motion-reduce:transform-none sm:p-4',
+                        n === 'all' && 'bg-primary text-primary-foreground',
+                        network === n
+                          ? 'ring-foreground/70 ring-2'
+                          : network !== 'all' && 'opacity-60 hover:opacity-100'
+                      )}
+                      style={
+                        n === 'all'
+                          ? undefined
+                          : { background: NETWORK_STYLE[n].background }
+                      }
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20 sm:h-12 sm:w-12">
+                        {n === 'all' ? (
+                          <MessagesSquare aria-hidden className="h-6 w-6" />
+                        ) : (
+                          <NetworkGlyph
+                            channel={n}
+                            className="h-6 w-6 sm:h-7 sm:w-7"
+                          />
+                        )}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold">
+                          {n === 'all' ? t('allNetworks') : CHANNEL_LABEL[n]}
+                        </span>
+                        <span className="block text-2xl leading-tight font-extrabold tabular-nums">
+                          {list.length}
+                        </span>
+                        <span className="block text-xs leading-tight">
+                          {t('complaintCount', { count: complaints })}
+                        </span>
+                      </span>
+                      {n !== 'all' && (
+                        <NetworkGlyph
+                          channel={n}
+                          className="pointer-events-none absolute -right-4 -bottom-5 -z-10 h-24 w-24 opacity-15"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {section === 'comments' && (
+              <div
+                role="group"
                 aria-label={t('show')}
                 className="flex flex-wrap gap-2"
               >
@@ -257,7 +347,7 @@ export function SocialHub() {
                     onClick={() => setView(v)}
                   >
                     {t(`view.${v}`)} (
-                    {ofLine.filter((i) => inView(i, v)).length})
+                    {ofNetwork.filter((i) => inView(i, v)).length})
                   </Button>
                 ))}
               </div>
@@ -288,24 +378,62 @@ export function SocialHub() {
               refreshKey={data}
             />
           ) : (
-            <Card>
-              <CardContent>
-                {shown.length === 0 ? (
-                  <p className="text-muted-foreground py-10 text-center text-sm">
-                    {t('empty')}
-                  </p>
-                ) : (
-                  <ul className="divide-border divide-y">
-                    {shown.map((item) => {
-                      const key = keyOf(item);
-                      const category = CATEGORIES.find(
-                        (c) => c === item.category
-                      );
-                      return (
-                        <li key={key} className="py-3">
-                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+            <>
+              {shown.length === 0 ? (
+                <Card>
+                  <CardContent>
+                    <p className="text-muted-foreground py-10 text-center text-sm">
+                      {t('empty')}
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <ul className="space-y-3">
+                  {shown.map((item) => {
+                    const key = keyOf(item);
+                    const category = CATEGORIES.find(
+                      (c) => c === item.category
+                    );
+                    const net = NETWORK_STYLE[item.channel];
+                    return (
+                      <li
+                        key={key}
+                        className={cn(
+                          'bg-card ring-foreground/10 relative overflow-hidden rounded-2xl py-4 pr-4 pl-5 shadow-sm ring-1 transition-shadow hover:shadow-md',
+                          category === 'reclamo' && 'ring-destructive/40'
+                        )}
+                      >
+                        <span
+                          aria-hidden
+                          className="absolute inset-y-0 left-0 w-1.5"
+                          style={{ background: net.bar }}
+                        />
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+                          <div className="flex min-w-0 flex-1 gap-3">
+                            <span
+                              aria-hidden
+                              className="text-foreground relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-bold"
+                              style={{
+                                background: `color-mix(in oklab, ${net.accent} 18%, transparent)`,
+                              }}
+                            >
+                              {initialOf(item.commenter_name)}
+                              <span
+                                className="ring-card absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full text-white ring-2"
+                                style={{ background: net.background }}
+                              >
+                                <NetworkGlyph
+                                  channel={item.channel}
+                                  className="h-3 w-3"
+                                />
+                              </span>
+                            </span>
                             <div className="min-w-0 flex-1">
                               <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+                                <span className="text-foreground text-sm font-semibold break-all">
+                                  {item.commenter_name ?? tc('noName')}
+                                </span>
+                                <NetworkPill channel={item.channel} />
                                 <Badge variant="outline" className="gap-1.5">
                                   <span
                                     aria-hidden
@@ -317,126 +445,140 @@ export function SocialHub() {
                                   />
                                   {labelOf(item.line)}
                                 </Badge>
-                                <span className="text-foreground font-medium">
-                                  {item.commenter_name ?? tc('noName')}
-                                </span>
-                                <span>{CHANNEL_LABEL[item.channel]}</span>
+                                <Badge
+                                  variant={
+                                    category === 'reclamo' ||
+                                    category === 'insulto'
+                                      ? 'destructive'
+                                      : 'secondary'
+                                  }
+                                  className={
+                                    category && CATEGORY_TINT[category]
+                                  }
+                                >
+                                  {tc(`category.${category ?? 'none'}`)}
+                                </Badge>
                                 <span>
                                   {format(
                                     parseISO(item.created_at),
                                     'dd/MM HH:mm'
                                   )}
                                 </span>
-                                <Badge
-                                  variant={
-                                    category === 'reclamo'
-                                      ? 'destructive'
-                                      : 'secondary'
-                                  }
-                                >
-                                  {tc(`category.${category ?? 'none'}`)}
-                                </Badge>
                               </div>
-                              <p className="text-foreground mt-1 text-sm break-words">
+                              <p className="text-foreground mt-1.5 text-base break-words">
                                 {item.comment_text
                                   ? `“${item.comment_text}”`
                                   : tc('noText')}
                               </p>
-                              <p className="text-muted-foreground mt-1 text-xs">
-                                {[
-                                  commentOutcome(item, tc),
-                                  item.answered && t('answered'),
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
+                              <p className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                <span className="inline-flex items-center gap-1">
+                                  {item.hidden ? (
+                                    <EyeOff
+                                      aria-hidden
+                                      className="h-3.5 w-3.5"
+                                    />
+                                  ) : (
+                                    <Eye aria-hidden className="h-3.5 w-3.5" />
+                                  )}
+                                  {commentOutcome(item, tc)}
+                                </span>
+                                {item.answered && (
+                                  <span className="inline-flex items-center gap-1 font-medium text-emerald-700 [[data-mode=dark]_&]:text-emerald-400">
+                                    <Check
+                                      aria-hidden
+                                      className="h-3.5 w-3.5"
+                                    />
+                                    {t('answered')}
+                                  </span>
+                                )}
                               </p>
                             </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              {item.channel === 'messenger' && (
-                                <a
-                                  href={`https://www.facebook.com/${encodeURIComponent(item.comment_id)}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={tc('open')}
-                                  title={tc('open')}
-                                  className="text-muted-foreground hover:text-foreground rounded-md p-2"
-                                >
-                                  <ExternalLink className="h-4 w-4" />
-                                </a>
-                              )}
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={busy !== null}
-                                aria-expanded={replyTo === key}
-                                onClick={() => {
-                                  setText('');
-                                  setReplyTo(replyTo === key ? null : key);
-                                }}
-                              >
-                                <Reply className="h-4 w-4" />
-                                {t('reply')}
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={busy !== null}
-                                onClick={() =>
-                                  act(item, item.hidden ? 'show' : 'hide')
-                                }
-                              >
-                                {busy === key && replyTo !== key ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : item.hidden ? (
-                                  <Eye className="h-4 w-4" />
-                                ) : (
-                                  <EyeOff className="h-4 w-4" />
-                                )}
-                                {item.hidden ? tc('show') : tc('hide')}
-                              </Button>
-                            </div>
                           </div>
-                          {replyTo === key && (
-                            <form
-                              className="mt-3 space-y-2"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                void act(item, 'reply');
+                          <div className="flex shrink-0 items-center gap-2">
+                            {item.channel === 'messenger' && (
+                              <a
+                                href={`https://www.facebook.com/${encodeURIComponent(item.comment_id)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={tc('open')}
+                                title={tc('open')}
+                                className="text-muted-foreground hover:text-foreground rounded-md p-2"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
+                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={busy !== null}
+                              aria-expanded={replyTo === key}
+                              onClick={() => {
+                                setText('');
+                                setReplyTo(replyTo === key ? null : key);
                               }}
                             >
-                              <Textarea
-                                autoFocus
-                                rows={2}
-                                value={text}
-                                maxLength={REPLY_MAX}
-                                onChange={(e) => setText(e.target.value)}
-                                placeholder={t('replyPlaceholder')}
-                                aria-label={t('replyPlaceholder')}
-                              />
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-muted-foreground text-xs">
-                                  {t('replyHint', { line: labelOf(item.line) })}
-                                </p>
-                                <Button
-                                  type="submit"
-                                  size="sm"
-                                  disabled={busy !== null || !text.trim()}
-                                >
-                                  {busy === key && (
-                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                  )}
-                                  {t('send')}
-                                </Button>
-                              </div>
-                            </form>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </CardContent>
-            </Card>
+                              <Reply className="h-4 w-4" />
+                              {t('reply')}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={busy !== null}
+                              onClick={() =>
+                                act(item, item.hidden ? 'show' : 'hide')
+                              }
+                            >
+                              {busy === key && replyTo !== key ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : item.hidden ? (
+                                <Eye className="h-4 w-4" />
+                              ) : (
+                                <EyeOff className="h-4 w-4" />
+                              )}
+                              {item.hidden ? tc('show') : tc('hide')}
+                            </Button>
+                          </div>
+                        </div>
+                        {replyTo === key && (
+                          <form
+                            className="mt-3 space-y-2"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void act(item, 'reply');
+                            }}
+                          >
+                            <Textarea
+                              autoFocus
+                              rows={2}
+                              value={text}
+                              maxLength={REPLY_MAX}
+                              onChange={(e) => setText(e.target.value)}
+                              placeholder={t('replyPlaceholder')}
+                              aria-label={t('replyPlaceholder')}
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-muted-foreground text-xs">
+                                {t('replyHint', { line: labelOf(item.line) })}
+                              </p>
+                              <Button
+                                type="submit"
+                                size="sm"
+                                disabled={busy !== null || !text.trim()}
+                              >
+                                {busy === key && (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                )}
+                                {t('send')}
+                              </Button>
+                            </div>
+                          </form>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
           )}
         </>
       )}

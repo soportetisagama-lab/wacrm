@@ -2942,6 +2942,9 @@
     "subtitle": "모든 라인의 Facebook, Instagram 및 TikTok 댓글",
     "noAccess": "이 페이지에 접근할 수 없습니다.",
     "line": "라인",
+    "network": "소셜 네트워크",
+    "allNetworks": "전체",
+    "complaintCount": "{count, plural, =0 {불만 없음} other {불만 및 알림 #건}}",
     "allLines": "전체",
     "show": "보기",
     "view": {
