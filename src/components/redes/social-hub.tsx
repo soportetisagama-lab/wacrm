@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
+import { CHANNEL_LABEL } from '@/lib/channels/types';
 import type { HubComment, HubLine } from '@/lib/social/hub';
 import { cn } from '@/lib/utils';
 
@@ -218,7 +219,7 @@ export function SocialHub() {
                               <span className="font-medium text-foreground">
                                 {item.commenter_name ?? tc('noName')}
                               </span>
-                              <span>{item.channel === 'instagram' ? 'Instagram' : 'Facebook'}</span>
+                              <span>{CHANNEL_LABEL[item.channel]}</span>
                               <span>{format(parseISO(item.created_at), 'dd/MM HH:mm')}</span>
                               <Badge variant={category === 'reclamo' ? 'destructive' : 'secondary'}>
                                 {tc(`category.${category ?? 'none'}`)}

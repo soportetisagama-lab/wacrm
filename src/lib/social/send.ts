@@ -113,6 +113,8 @@ export interface SocialConfigRow {
   refresh_token?: string | null
   token_expires_at?: string | null
   refresh_token_expires_at?: string | null
+  // TikTok only (migration 108): the comment agent's switch.
+  hide_bad_comments?: boolean
 }
 
 /** The account's config for one channel (service role — the table is admin-only under RLS). */
