@@ -123,6 +123,7 @@ describe('decideTikTokComment', () => {
   })
   it('never hides on a doubtful or missing answer, unless a listed word is there', () => {
     expect(decideTikTokComment({ category: 'insulto', sure: false }, null)).toMatchObject({ hide: false, alert: 'dudoso' })
+    expect(decideTikTokComment({ category: 'reclamo', sure: false }, null)).toMatchObject({ hide: true, dm: false, alert: 'reclamo' })
     expect(decideTikTokComment(null, null)).toMatchObject({ hide: false, alert: 'sin_ia' })
     expect(decideTikTokComment(null, 'estafa')).toMatchObject({ hide: true, alert: 'sin_ia' })
   })
