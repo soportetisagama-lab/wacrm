@@ -144,13 +144,16 @@ export function notaAlertaAtc(nombre: string, fecha: string): string {
  * 'reclasificado' = chat enviado a ATC por spam u otro tema en el que el
  * cliente luego mandó un pedido real (reclasificarAtcSiContenidoReal): el
  * chat sigue con la ATC y ella decide a qué asesor derivarlo.
+ * 'reclamo' = el cliente reclama (lib/ai/reclamo.ts): nunca crea un lead;
+ * la ATC lo atiende.
  */
-export type MotivoAlerta = 'extranjero' | 'reclasificado'
+export type MotivoAlerta = 'extranjero' | 'reclasificado' | 'reclamo'
 
 /** Motivo legible (va en `motivo_atc` y en la nota). */
 export const MOTIVO_ALERTA_TEXTO: Readonly<Record<MotivoAlerta, string>> = {
   extranjero: 'Número extranjero: la IA no pudo verificar si es para Perú',
   reclasificado: 'Pasó a ATC por spam u otro tema y luego envió un pedido real',
+  reclamo: 'Reclamo de un cliente',
 }
 
 /** Nota cuando XLR9 dejó una alerta para la ATC (extranjero, OpenAI sin responder). */
@@ -228,7 +231,7 @@ const MOTIVOS_EN_ESPERA: readonly string[] = ['sin_asesor', 'ocupado']
  * (sin celular, número fuera de la prueba, duplicado sin asesor). Cualquier
  * otra respuesta rara (sin motivo, página de login, error) vuelve a la cola.
  */
-const MOTIVOS_FINALES: readonly string[] = ['sin_celular', 'fuera_de_prueba', 'duplicado']
+const MOTIVOS_FINALES: readonly string[] = ['sin_celular', 'fuera_de_prueba', 'duplicado', 'sin_alerta']
 
 /** Estados en que una conversación de la cola todavía se deriva. */
 const ESTADOS_DERIVABLES: readonly string[] = ['pending', 'open']
@@ -659,6 +662,15 @@ export interface DerivacionDeps {
   antesDeDerivar?: (conversationId: string) => Promise<void>
 }
 
+/** True si la clasificación guardada es un reclamo. */
+function esReclamoGuardado(valor: unknown): boolean {
+  return clasificacionGuardada(valor)?.motivo === 'reclamo'
+}
+
+/** Filtro PostgREST: el chat no está marcado como reclamo. */
+const SIN_RECLAMO =
+  'derivacion_clasificacion.is.null,derivacion_clasificacion->>motivo.is.null,derivacion_clasificacion->>motivo.neq.reclamo'
+
 /** Opciones internas de derivarAuto. */
 export interface DerivarOpciones {
   /** Viene de la cola: hora original de entrada (su turno si vuelve a esperar). */
@@ -731,7 +743,7 @@ async function resumirSeguro(deps: DerivacionDeps, accountId: string, conversati
 const CLASIFICACION_ATC_EXTRANJERO: Clasificacion = { tipo: 'atc', motivo: 'extranjero' }
 
 /** Motivos ATC que no son un posible lead: van al usuario ATC aunque el número sea extranjero. */
-const MOTIVOS_ATC_DIRECTO: readonly string[] = ['trabajo', 'spam', 'proveedor', 'otro_tema']
+const MOTIVOS_ATC_DIRECTO: readonly string[] = ['trabajo', 'spam', 'proveedor', 'otro_tema', 'reclamo']
 
 /**
  * Cuando el PHP falla (XLR8 caído, HTTP 5xx/520, sin respuesta o respuesta
@@ -858,7 +870,10 @@ export async function derivarAuto(
     const telefono = telefonoDerivacion(conv.channel, contact)
     const celular = celularDerivacion(telefono)
     if (!celular) return 'sin_celular'
-    if (!debeDerivarCelular(telefono, deps.numerosPrueba)) return 'no_es_prueba'
+    // Un reclamo solo deja una alerta: vale también en una línea en prueba.
+    if (!debeDerivarCelular(telefono, deps.numerosPrueba) && !esReclamoGuardado(conv.derivacion_clasificacion)) {
+      return 'no_es_prueba'
+    }
 
     // Fuera de horario: a la cola, sin llamar al PHP. El cron la deriva
     // al abrir el horario.
@@ -930,6 +945,13 @@ export async function derivarAuto(
     // Extranjero en alerta: si el PHP aún no conoce `alerta` y lo envía al
     // usuario ATC, queda marcado (atc_user) como antes.
     if (alerta === 'extranjero') clasificacion = { tipo: 'atc', motivo: 'extranjero' }
+    // Reclamo: siempre alerta para la ATC, nunca un lead.
+    if (clasificacion?.tipo === 'atc' && clasificacion.motivo === 'reclamo') alerta = 'reclamo'
+    // El reclamo entró mientras se clasificaba (lib/ai/reclamo.ts): tampoco es venta.
+    if (alerta !== 'reclamo' && esReclamoGuardado((await store.loadConversation(conversationId))?.derivacion_clasificacion)) {
+      clasificacion = { tipo: 'atc', motivo: 'reclamo' }
+      alerta = 'reclamo'
+    }
     const motivoAtc = alerta
       ? MOTIVO_ALERTA_TEXTO[alerta]
       : clasificacion?.tipo === 'atc'
@@ -937,7 +959,8 @@ export async function derivarAuto(
         : ''
     // Facebook/Instagram: lo que quiere el cliente, para la descripción del
     // lead (también si queda como alerta: la ATC crea el lead con él).
-    const resumen = canalSocial ? await resumirSeguro(deps, conv.account_id, conversationId) : ''
+    const resumen =
+      canalSocial || alerta === 'reclamo' ? await resumirSeguro(deps, conv.account_id, conversationId) : ''
     let body: RespuestaPhp
     try {
       const res = await llamarPhpDerivar(env.url, env.secret, fetchFn, {
@@ -957,7 +980,8 @@ export async function derivarAuto(
         // Turno compartido con las hojas de leads (derivar_auto.php): desde
         // cuándo espera este chat (su hora de entrada a la cola, o ahora).
         espera_desde: (opciones.desdeCola?.at ?? now).toISOString(),
-        ...(canalSocial ? { canal_social: canalSocial, resumen } : {}),
+        ...(canalSocial ? { canal_social: canalSocial } : {}),
+        ...(canalSocial || alerta === 'reclamo' ? { resumen } : {}),
       })
       body = res.body
       if (!res.ok && body.ok !== false) {
@@ -1033,6 +1057,7 @@ export async function derivarAuto(
     if (body.ok !== true && !duplicadoConAsesor) {
       const motivo = typeof body.motivo === 'string' ? body.motivo : 'sin motivo'
       console.error(LOG, 'PHP no derivó:', motivo, { conversationId })
+      if (motivo === 'sin_alerta') await store.appendNote(conversationId, NOTA_RECLAMO_SIN_ALERTA)
       if (MOTIVOS_FINALES.includes(motivo)) return 'rechazada'
       // Sin ATC configurada: vuelve al final de la cola sin frenar a los
       // demás (la pasada sigue con el siguiente).
@@ -1249,6 +1274,7 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
         .from('conversations')
         .update({ derivacion_clasificacion: { ...clasificacion, espera_asesor: true } })
         .eq('id', conversationId)
+        .or(SIN_RECLAMO)
       if (error) console.error(LOG, 'no se pudo marcar la espera de su asesor:', error.message, { conversationId })
     },
     async marcarAtcExtranjero(conversationId, userId) {
@@ -1256,6 +1282,7 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
         .from('conversations')
         .update({ derivacion_clasificacion: { tipo: 'atc', motivo: 'extranjero', atc_user: userId } })
         .eq('id', conversationId)
+        .or(SIN_RECLAMO)
       if (error) console.error(LOG, 'no se pudo marcar el extranjero en ATC:', error.message, { conversationId })
     },
     async reabrirAtcExtranjero(conversationId, atcUser) {
@@ -1277,6 +1304,7 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
         .from('conversations')
         .update({ derivacion_clasificacion: { tipo: 'atc', motivo: 'extranjero', alerta: true } })
         .eq('id', conversationId)
+        .or(SIN_RECLAMO)
       if (error) console.error(LOG, 'no se pudo marcar la alerta del extranjero:', error.message, { conversationId })
     },
     async reabrirAlertaExtranjero(conversationId) {
@@ -1354,6 +1382,8 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
         .from('conversations')
         .update({ derivacion_clasificacion: clasificacion })
         .eq('id', conversationId)
+        // Nunca pisa la marca de un reclamo (lib/ai/reclamo.ts).
+        .or(SIN_RECLAMO)
       // Sin la migración 096 no se guarda: se reclasifica en el reintento.
       if (error) console.error(LOG, 'no se pudo guardar la clasificación:', error.message, { conversationId })
     },
@@ -1737,6 +1767,73 @@ export function programarDerivacionExtranjero(db: SupabaseClient, conversationId
     after(task)
   } catch {
     void task()
+  }
+}
+
+/** Nota si el PHP no dejó la alerta del reclamo. */
+export const NOTA_RECLAMO_SIN_ALERTA = 'Reclamo: no se pudo avisar a ATC en Alertas derivación; avísale a mano'
+
+/**
+ * Reclamo (lib/ai/reclamo.ts): deja la alerta 'reclamo' para la ATC en
+ * XLR8, a cualquier hora y también si el chat ya se derivó antes; no crea
+ * lead ni cambia de asesor. El chat queda reclamado y fuera de la cola
+ * para que no se derive como venta. Se puede repetir: el PHP actualiza la
+ * alerta pendiente del mismo celular. Nunca lanza.
+ */
+export async function alertarReclamoAtc(
+  db: SupabaseClient,
+  conversationId: string,
+  resumen: string,
+  deps: { store?: DerivacionStore; env?: DerivacionEnv; fetchFn?: typeof fetch; now?: Date } = {},
+): Promise<'alerta_atc' | 'no_aplica' | 'error_php'> {
+  const env = deps.env ?? derivacionEnv()
+  const linea = envListo(env) ? lineaDe(env) : null
+  if (!envListo(env) || !linea) return 'no_aplica'
+  const store = deps.store ?? supabaseDerivacionStore(db)
+  try {
+    const conv = await store.loadConversation(conversationId)
+    if (!conv || !canalDerivable(conv.channel)) return 'no_aplica'
+    const contact = await store.loadContact(conv.contact_id)
+    const celular = celularDerivacion(telefonoDerivacion(conv.channel, contact))
+    if (!celular) return 'no_aplica'
+    await store.dequeue(conversationId)
+    await store.claim(conversationId)
+    const canalSocial = canalSocialPhp(conv.channel)
+    const now = deps.now ?? new Date()
+    let motivo: unknown = null
+    try {
+      const res = await llamarPhpDerivar(env.url, env.secret, deps.fetchFn ?? fetch, {
+        linea,
+        celular,
+        nombre: contact?.name?.trim() ?? '',
+        codigo_anuncio: '',
+        conversation_id: conversationId,
+        destino: 'ATC',
+        motivo_atc: MOTIVO_ALERTA_TEXTO.reclamo,
+        alerta: 'reclamo',
+        historico: false,
+        origen_google: '',
+        espera_desde: now.toISOString(),
+        ...(canalSocial ? { canal_social: canalSocial } : {}),
+        resumen,
+      })
+      motivo = res.body.ok === true ? null : res.body.motivo
+    } catch (err) {
+      console.error(LOG, 'reclamo: falló la llamada al PHP:', err instanceof Error ? err.message : err, { conversationId })
+    }
+    if (motivo === 'alerta_atc') {
+      await store.appendNote(conversationId, notaAlertaXlr9('reclamo'))
+      return 'alerta_atc'
+    }
+    console.error(LOG, 'reclamo: el PHP no dejó la alerta:', motivo, { conversationId })
+    // La cola lo reintenta con la clasificación guardada ('reclamo').
+    if (motivo === 'sin_alerta' || !(await store.requeue(conversationId, now, conv.assigned_agent_id ?? null))) {
+      await store.appendNote(conversationId, NOTA_RECLAMO_SIN_ALERTA)
+    }
+    return 'error_php'
+  } catch (err) {
+    console.error(LOG, 'reclamo:', err instanceof Error ? err.message : err, { conversationId })
+    return 'error_php'
   }
 }
 
