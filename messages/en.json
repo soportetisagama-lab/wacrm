@@ -362,7 +362,17 @@
       "deepLinkFailed": "The conversation could not be opened. It may not exist or you may not have access."
     },
     "conversationList": {
-      "searchPlaceholder": "Search conversations...",
+      "searchPlaceholder": "Search name, number or message...",
+      "chatsSection": "Chats",
+      "messagesSection": "Messages",
+      "messagesFromAll": "All",
+      "messagesFromCustomer": "From customer",
+      "sentByUs": "Us:",
+      "searchingMessages": "Searching messages",
+      "noMessagesFound": "No messages found",
+      "messageSearchFailed": "Could not search the messages. Please try again.",
+      "messageSearchLimit": "Showing the {max} most recent messages. Type more words to narrow it down.",
+      "clearSearch": "Clear search",
       "filterAll": "All",
       "filterUnread": "Unread",
       "filterClosed": "Closed",

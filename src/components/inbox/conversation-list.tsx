@@ -42,6 +42,8 @@ import {
 import { isEmbeddedApp } from "@/lib/mobile-app";
 import { useAuth } from "@/hooks/use-auth";
 import { ConversationTagsDialog } from "./conversation-tags-dialog";
+import { MessageSearchResults } from "./message-search-results";
+import { MESSAGE_SEARCH_MIN } from "@/lib/inbox/message-search";
 import { withoutBroadcastTags } from "@/lib/tags/broadcast-tags";
 
 /** Chats shown first on the initial load, before the full list. */
@@ -60,7 +62,8 @@ const UNASSIGNED_OPEN_AGENT = "__unassigned_open__";
 
 interface ConversationListProps {
   activeConversationId: string | null;
-  onSelect: (conversation: Conversation) => void;
+  /** `messageId`: a message found by the search, to open the chat at it. */
+  onSelect: (conversation: Conversation, messageId?: string) => void;
   conversations: Conversation[];
   /** `knownAtStart`: ids on screen when the read started, to tell a chat
    *  that appeared during the read from one that no longer exists. */
@@ -504,7 +507,12 @@ export function ConversationList({
     return m;
   }, [tags]);
 
-  const filtered = useMemo(() => {
+  // Long enough to also search inside the messages (the "Mensajes" section).
+  const messageQuery = search.trim();
+  const searchingMessages = messageQuery.length >= MESSAGE_SEARCH_MIN;
+
+  // Every filter but the search box.
+  const inFilters = useMemo(() => {
     let result = conversations;
 
     if (activeChannelFilter !== "all") {
@@ -529,19 +537,6 @@ export function ConversationList({
       );
     }
 
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const qDigits = toDigits(search);
-      result = result.filter((c) => {
-        const name = c.contact?.name?.toLowerCase() ?? "";
-        const phone = c.contact?.phone ?? "";
-        const username = c.contact?.channel_username?.toLowerCase() ?? "";
-        const lastMsg = c.last_message_text?.toLowerCase() ?? "";
-        const phoneMatches = qDigits.length > 0 && toDigits(phone).includes(qDigits);
-        return name.includes(q) || phoneMatches || lastMsg.includes(q) || (!!username && username.includes(q.replace(/^@/, "")));
-      });
-    }
-
     if (selectedAgentId === UNASSIGNED_AGENT) {
       result = result.filter((c) => !c.assigned_agent_id);
     } else if (selectedAgentId === UNASSIGNED_OPEN_AGENT) {
@@ -551,7 +546,25 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, activeChannelFilter, filter, search, selectedTagIds, selectedCompany, selectedAgentId]);
+  }, [conversations, activeChannelFilter, filter, selectedTagIds, selectedCompany, selectedAgentId]);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return inFilters;
+    const q = search.trim().toLowerCase();
+    const qDigits = toDigits(search);
+    return inFilters.filter((c) => {
+      const name = c.contact?.name?.toLowerCase() ?? "";
+      const phone = c.contact?.phone ?? "";
+      const username = c.contact?.channel_username?.toLowerCase() ?? "";
+      const phoneMatches = qDigits.length > 0 && toDigits(phone).includes(qDigits);
+      // The last message shows up in "Mensajes" when that section is on.
+      const lastMsgMatches =
+        !searchingMessages && (c.last_message_text?.toLowerCase() ?? "").includes(q);
+      return name.includes(q) || phoneMatches || lastMsgMatches || (!!username && username.includes(q.replace(/^@/, "")));
+    });
+  }, [inFilters, search, searchingMessages]);
+
+  const inFiltersById = useMemo(() => new Map(inFilters.map((c) => [c.id, c])), [inFilters]);
 
   // Pinned conversations float to the top (most-recently-pinned first),
   // same as WhatsApp; everything else is re-sorted by latest activity on
@@ -664,9 +677,20 @@ export function ConversationList({
             placeholder={t("searchPlaceholder")}
             className={cn(
               "h-11 rounded-2xl border-transparent bg-card pl-9 text-sm text-foreground shadow-sm placeholder-muted-foreground focus:border-primary/50",
-              embedded && "h-12 rounded-full bg-muted/80 pl-11 text-[15px]"
+              embedded && "h-12 rounded-full bg-muted/80 pl-11 text-[15px]",
+              search && "pr-10"
             )}
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label={t("clearSearch")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* WhatsApp-style scrollable filter chips — embedded only. The
@@ -1041,12 +1065,15 @@ export function ConversationList({
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
-        ) : sorted.length === 0 ? (
+        ) : sorted.length === 0 && !searchingMessages ? (
           <div className="px-4 py-12 text-center">
             <p className="text-sm text-muted-foreground">{t("noConversations")}</p>
           </div>
         ) : (
           <div className={cn("flex flex-col gap-2", embedded ? "p-3" : "px-3 pb-3")}>
+            {searchingMessages && sorted.length > 0 && (
+              <h3 className="px-1 pt-1 text-xs font-semibold text-primary">{t("chatsSection")}</h3>
+            )}
             {sorted.slice(0, visibleRows).map((conv) => (
               <ConversationItem
                 key={conv.id}
@@ -1072,6 +1099,18 @@ export function ConversationList({
               />
             ))}
             {hasMoreRows && <div ref={moreRowsRef} aria-hidden className="h-px shrink-0" />}
+            {searchingMessages && !hasMoreRows && (
+              <MessageSearchResults
+                query={messageQuery}
+                conversationsById={inFiltersById}
+                assignedAgentId={
+                  selectedAgentId === UNASSIGNED_AGENT || selectedAgentId === UNASSIGNED_OPEN_AGENT
+                    ? null
+                    : selectedAgentId
+                }
+                onSelect={onSelect}
+              />
+            )}
           </div>
         )}
       </ScrollArea>
