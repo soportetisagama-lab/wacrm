@@ -8,6 +8,7 @@ import { Phone, PhoneOff, Mic, MicOff, MessageSquare, Loader2 } from "lucide-rea
 
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { openInboxChat } from "@/lib/inbox/inbox-url";
 import { useCan } from "@/hooks/use-can";
 import { showBrowserNotification } from "@/lib/notifications/browser-push";
 import { cn } from "@/lib/utils";
@@ -525,7 +526,7 @@ export function IncomingCallManager() {
   };
 
   const openChat = () => {
-    if (call?.conversation_id) router.push(`/inbox?c=${call.conversation_id}`);
+    if (call?.conversation_id) openInboxChat(router, call.conversation_id);
   };
 
   const mm = String(Math.floor(seconds / 60));

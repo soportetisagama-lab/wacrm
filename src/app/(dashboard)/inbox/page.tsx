@@ -1,8 +1,9 @@
 "use client";
 
 import { Suspense, useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { setInboxUrl } from "@/lib/inbox/inbox-url";
 import { createClient } from "@/lib/supabase/client";
 import {
   CONTACT_TAGS_CHANGED_EVENT,
@@ -72,7 +73,6 @@ export default function InboxPage() {
 
 function InboxPageInner() {
   const t = useTranslations("Inbox.page");
-  const router = useRouter();
   const searchParams = useSearchParams();
   /**
    * `?c=<id>` deep-link support. Used when landing here from the
@@ -325,7 +325,7 @@ function InboxPageInner() {
             body: newMsg.content_text || undefined,
             tag: `message-${newMsg.conversation_id}`,
             onClick: () => {
-              router.replace(`/inbox?c=${newMsg.conversation_id}`, { scroll: false });
+              setInboxUrl(newMsg.conversation_id);
             },
           });
         }
@@ -406,7 +406,7 @@ function InboxPageInner() {
         );
       }
     },
-    [activeConversation, hydrateConversation, router, t, user?.id]
+    [activeConversation, hydrateConversation, t, user?.id]
   );
 
   // Handle realtime conversation events
@@ -631,7 +631,7 @@ function InboxPageInner() {
         );
       }
       // Record the selection on the deep-link ref BEFORE we change the
-      // URL. The router.replace below flips `deepLinkConvId`, which can
+      // URL. The setInboxUrl below flips `deepLinkConvId`, which can
       // in turn cause ConversationList to refetch and eventually call
       // handleConversationsLoaded again. Without this line, the ref
       // still points at the previous value, the auto-select block
@@ -639,11 +639,10 @@ function InboxPageInner() {
       // clobbers the messages MessageThread just fetched.
       autoSelectedForDeepLinkRef.current = conv.id;
       // Reflect the selection in the URL so a refresh lands the user
-      // back in the same thread, and so copy-paste links work. Use
-      // replace() to avoid polluting browser history with every click.
-      router.replace(`/inbox?c=${conv.id}`, { scroll: false });
+      // back in the same thread, and so copy-paste links work.
+      setInboxUrl(conv.id);
     },
-    [router, user?.id]
+    [user?.id]
   );
 
   // Mobile "back" — deselect the conversation so the list pane comes
@@ -656,8 +655,8 @@ function InboxPageInner() {
     // Clearing the ref lets the deep-link auto-selector fire again if
     // the user later visits /inbox?c=<same-id> — desirable UX.
     autoSelectedForDeepLinkRef.current = null;
-    router.replace("/inbox", { scroll: false });
-  }, [router]);
+    setInboxUrl(null);
+  }, []);
 
   // `?c=` set from outside the list (landing from the Panel, a browser /
   // "derivación" notification click): open that thread NOW, from the list
@@ -668,7 +667,7 @@ function InboxPageInner() {
   // first (handleSelectConversation), so it never lands here. Reacts to
   // `?c=` only (the other dependencies are stable): the open
   // thread is read from a ref, so the render between a click and its
-  // router.replace (old `?c=`, new thread) can't reopen the old one.
+  // address change (old `?c=`, new thread) can't reopen the old one.
   const openDeepLinkedConversation = useCallback((conv: Conversation) => {
     setActiveConversation(conv);
     setActiveContact(conv.contact ?? null);
@@ -711,9 +710,9 @@ function InboxPageInner() {
       // another thread open the URL goes to that one: dropping `?c=` closes it.
       const openId = activeConversationIdRef.current;
       autoSelectedForDeepLinkRef.current = openId;
-      router.replace(openId ? `/inbox?c=${openId}` : "/inbox", { scroll: false });
+      setInboxUrl(openId);
     })();
-  }, [deepLinkConvId, openDeepLinkedConversation, router, t]);
+  }, [deepLinkConvId, openDeepLinkedConversation, t]);
 
   // Mirrors handleCloseConversation's reset, but reacts to `?c=` being
   // dropped from OUTSIDE this component instead of the in-app back

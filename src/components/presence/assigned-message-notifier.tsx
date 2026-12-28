@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { openInboxChat } from "@/lib/inbox/inbox-url";
 import { showBrowserNotification } from "@/lib/notifications/browser-push";
 import { useRealtimeHub } from "@/hooks/use-realtime-hub";
 
@@ -70,7 +71,7 @@ export function AssignedMessageNotifier() {
           // Same tag as the inbox page's notifier so the OS collapses
           // a burst of messages from one chat into a single banner.
           tag: `message-${msg.conversation_id}`,
-          onClick: () => router.push(`/inbox?c=${msg.conversation_id}`),
+          onClick: () => openInboxChat(router, msg.conversation_id),
         },
       );
     });
