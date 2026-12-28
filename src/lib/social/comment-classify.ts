@@ -109,7 +109,8 @@ export interface CommentDecision {
  *   consulta                  → visible, public reply + private message
  *   elogio, otro              → visible, answered as before
  * A listed word always hides. No AI answer or a doubtful one never hides
- * by itself: it stays visible, gets the private message and an alert.
+ * by itself: it stays visible, gets the private message and an alert —
+ * except a probable complaint, which is treated as one.
  */
 export function decideComment(classification: Classification, matchedWord: string | null): CommentDecision {
   const base: CommentDecision = {
@@ -123,9 +124,9 @@ export function decideComment(classification: Classification, matchedWord: strin
     return matchedWord ? { ...base, hide: true, alert: 'sin_ia' } : { ...base, dm: true, alert: 'sin_ia' }
   }
   const { category, sure } = classification
-  // Jimmy (2026-12-28): whoever complains is never written to in private,
-  // not even when it is only probably a complaint.
-  if (!sure && !matchedWord) return { ...base, dm: category !== 'reclamo', alert: 'dudoso' }
+  // Jimmy (2026-12-28): a probable complaint is hidden too, and whoever
+  // complains is never written to in private.
+  if (!sure && !matchedWord && category !== 'reclamo') return { ...base, dm: true, alert: 'dudoso' }
   switch (category) {
     case 'insulto':
     case 'spam':
