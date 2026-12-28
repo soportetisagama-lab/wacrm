@@ -541,6 +541,7 @@ export function MessageThread({
 
     return () => {
       cancelled = true;
+      setLoadedId(null);
     };
     // `resyncToken` is included so the parent can force a refetch when
     // the realtime channel reconnects or the tab regains focus —
@@ -553,6 +554,8 @@ export function MessageThread({
   const loadOlder = useCallback(async (): Promise<boolean> => {
     const oldest = messagesRef.current[0];
     if (!conversationId || !oldest || loadingOlderRef.current) return false;
+    // Another chat was opened while a jump was still paging this one.
+    if (oldest.conversation_id !== conversationId) return false;
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     try {
@@ -1182,12 +1185,15 @@ export function MessageThread({
       await new Promise((resolve) => setTimeout(resolve, 60));
       el = find();
     }
-    if (!el) return;
+    if (!el) {
+      if (messagesRef.current[0]?.conversation_id === conversationId) toast.info(t('messageTooOld'));
+      return;
+    }
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedId(messageId);
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightedId(null), 1600);
-  }, [loadOlder]);
+  }, [loadOlder, conversationId, t]);
 
   // Search result opened from the list: wait for the chat's own load (it
   // scrolls to the bottom), then go to the message. Once per click.
