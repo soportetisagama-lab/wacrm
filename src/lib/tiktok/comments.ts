@@ -35,6 +35,11 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60_000
 /** Nobody is alerted about a comment found later than this. */
 const ALERT_MAX_AGE_MS = 24 * 60 * 60_000
 export const TIKTOK_SWEEP_EVERY_MS = 10 * 60_000
+/** Shown again this soon after being written: TikTok's own review let it through. */
+const RELEASED_MAX_AGE_MS = 60 * 60_000
+/** A review without category is over by now: the AI didn't answer. */
+const RETRY_AFTER_MS = 10 * 60_000
+const READ_RETRY_MS = 3_000
 /** Reviewed per sweep; the next one takes the rest. */
 const SWEEP_MAX_NEW = 40
 
@@ -139,29 +144,42 @@ export async function processTikTokCommentUpdate(db: SupabaseClient, update: Tik
 
   if (update.action === 'set_to_hidden' || update.action === 'set_to_public') {
     // Hidden or shown from the TikTok app: keep "Redes" in step.
-    const { error } = await db
+    const { data: rows, error } = await db
       .from(TABLE)
       .update({ hidden: update.action === 'set_to_hidden' })
       .eq('account_id', config.account_id)
       .eq('channel', 'tiktok')
       .eq('comment_id', update.commentId)
+      .select('comment_id')
     if (error) console.error('[tiktok-comments] visibility not stored:', error.message)
-    return
-  }
-  if (update.action !== 'insert') return
+    // Never reviewed because TikTok was holding it back: review it now.
+    if (error || update.action === 'set_to_hidden' || (rows ?? []).length > 0) return
+  } else if (update.action !== 'insert') return
 
   // The delivery says neither who wrote it nor whether it is our own reply.
-  const [comment] = await listTikTokComments({
-    accessToken: await tiktokAccessToken(config),
-    businessId: config.external_id,
-    videoId: update.videoId,
-    commentIds: [update.commentId],
-  })
+  const accessToken = await tiktokAccessToken(config)
+  const read = async () =>
+    (
+      await listTikTokComments({
+        accessToken,
+        businessId: config.external_id,
+        videoId: update.videoId,
+        commentIds: [update.commentId],
+      })
+    )[0]
+  let comment = await read().catch(() => undefined)
   if (!comment) {
-    console.warn(`[tiktok-comments] ${update.commentId} not returned by TikTok — left to the sweep`)
+    // The sweep doesn't see replies under a comment: ask once more.
+    await new Promise((resolve) => setTimeout(resolve, READ_RETRY_MS))
+    comment = await read()
+  }
+  if (!comment) {
+    console.warn(`[tiktok-comments] ${update.commentId} not returned by TikTok`)
     return
   }
   if (!reviewable(comment)) return
+  // An old one somebody chose to show again stays as they left it.
+  if (update.action === 'set_to_public' && Date.now() - comment.createdAt > RELEASED_MAX_AGE_MS) return
   const { words } = await loadModerationSettings(db, config.account_id)
   await reviewComment(db, config, comment, words)
 }
@@ -184,17 +202,30 @@ export async function sweepTikTokComments(db: SupabaseClient, config: SocialConf
     if (comments.length === 0) continue
     const { data, error } = await db
       .from(TABLE)
-      .select('comment_id')
+      .select('comment_id, category, reviewed_at')
       .eq('channel', 'tiktok')
       .in(
         'comment_id',
         comments.map((c) => c.commentId),
       )
     if (error) throw new Error(error.message)
-    const seen = new Set(((data ?? []) as { comment_id: string }[]).map((r) => r.comment_id))
+    const rows = (data ?? []) as { comment_id: string; category: string | null; reviewed_at: string | null }[]
+    const seen = new Map(rows.map((r) => [r.comment_id, r]))
     for (const comment of comments) {
-      if (seen.has(comment.commentId)) continue
+      const row = seen.get(comment.commentId)
+      const unanswered = row && !row.category && !row.reviewed_at && Date.now() - comment.createdAt > RETRY_AFTER_MS
+      if (row && !unanswered) continue
       if (reviewed >= SWEEP_MAX_NEW) return reviewed
+      if (unanswered) {
+        // Still visible because the AI was down: review it from scratch.
+        await db
+          .from(TABLE)
+          .delete()
+          .eq('account_id', config.account_id)
+          .eq('channel', 'tiktok')
+          .eq('comment_id', comment.commentId)
+          .is('category', null)
+      }
       await reviewComment(db, config, comment, words)
       reviewed += 1
     }
