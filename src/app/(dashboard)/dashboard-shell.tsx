@@ -18,6 +18,7 @@ import { TotalUnreadProvider } from "@/hooks/use-total-unread";
 import { RealtimeHubProvider } from "@/hooks/use-realtime-hub";
 import { UnreadNotificationsProvider } from "@/hooks/use-unread-notifications";
 import { isEmbeddedApp, isInboxThreadRoute } from "@/lib/mobile-app";
+import { setInboxUrl } from "@/lib/inbox/inbox-url";
 import { useMobileThreadOpen } from "@/hooks/use-mobile-thread-open";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { ROLE_CHIP } from "@/components/layout/sidebar";
@@ -238,7 +239,7 @@ function EmbeddedShell({
     App.addListener("backButton", () => {
       const { pathname: currentPath, searchParams: currentParams } = routeRef.current;
       if (isInboxThreadRoute(currentPath, currentParams)) {
-        router.replace("/inbox", { scroll: false });
+        setInboxUrl(null);
       } else {
         App.exitApp();
       }
