@@ -1956,7 +1956,10 @@ export function MessageThread({
       />
 
       {/* Composer */}
+      {/* One composer per chat: a staged photo, a recording or the "/" menu
+          must never carry over to the next customer. */}
       <MessageComposer
+        key={conversation.id}
         ref={composerRef}
         conversationId={conversation.id}
         sessionExpired={sessionInfo.expired}
