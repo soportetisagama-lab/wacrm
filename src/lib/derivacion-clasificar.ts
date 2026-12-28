@@ -33,7 +33,7 @@ const CLASIFICAR_TEMPERATURA = 0
 /** Contexto del negocio (prompt de la cuenta) que se pasa como referencia, recortado. */
 const CONTEXTO_NEGOCIO_MAX = 2_000
 
-export type MotivoAtc = 'trabajo' | 'spam' | 'proveedor' | 'otro_tema' | 'extranjero'
+export type MotivoAtc = 'trabajo' | 'spam' | 'proveedor' | 'otro_tema' | 'extranjero' | 'reclamo'
 
 /**
  * `peru: true` (solo en lead): número extranjero que ya confirmó que su
@@ -53,9 +53,10 @@ export const MOTIVO_ATC_TEXTO: Readonly<Record<MotivoAtc, string>> = {
   proveedor: 'Proveedor',
   otro_tema: 'Otro tema',
   extranjero: 'Número extranjero (fuera de Perú)',
+  reclamo: 'Reclamo',
 }
 
-const MOTIVOS: readonly MotivoAtc[] = ['trabajo', 'spam', 'proveedor', 'otro_tema', 'extranjero']
+const MOTIVOS: readonly MotivoAtc[] = ['trabajo', 'spam', 'proveedor', 'otro_tema', 'extranjero', 'reclamo']
 
 export interface ClasificarInput {
   accountId: string
@@ -77,7 +78,7 @@ const SCHEMA = {
     },
     motivo: {
       type: 'string',
-      enum: ['trabajo', 'spam', 'proveedor', 'otro_tema', 'extranjero', ''],
+      enum: ['trabajo', 'spam', 'proveedor', 'otro_tema', 'extranjero', 'reclamo', ''],
       description: 'Motivo cuando tipo es "atc"; cadena vacía cuando tipo es "lead".',
     },
   },
@@ -102,6 +103,8 @@ export function buildClasificarPrompt(businessContext?: string | null): string {
       'dé el RUC o la razón social o mande fotos de referencia: es un cliente y va como "lead".\n' +
       '  - "otro_tema": habla claramente de algo sin relación con comprar (número equivocado, un trámite personal, ' +
       'un tema ajeno a la empresa).\n' +
+      '  - "reclamo": ya le compró a la empresa y reclama (pedido o proyecto incompleto, tarde, dañado o mal hecho, un cobro, ' +
+      'mala atención) o pide el libro de reclamaciones para reclamar. Preguntar por garantía o devoluciones antes de comprar es "lead".\n' +
       '  - "extranjero": el número es extranjero Y el pedido no es para Perú (entrega o uso fuera de Perú).\n' +
       'Un número extranjero por sí solo NO basta: si el cliente pide para Perú (entrega, obra o empresa en Perú), es "lead". ' +
       'También es "lead" quien solo saluda, toca una opción del menú o pregunta por la ubicación de la tienda, horarios, ' +
