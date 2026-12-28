@@ -133,7 +133,7 @@ describe('otros chats del mismo celular', () => {
   })
 
   it('el pedido sale sin notas internas ni celular', () => {
-    expect(pedidoDelResumen('📋 Celular: 986403652\nProducto: cocina\nCiudad: Juanjui\nPendiente: medidas\n📱 Celular del cliente: +51986403652\nSe derivará automáticamente al abrir el horario\nDerivado por ATC a X (XLR8)')).toBe('Producto: cocina; Ciudad: Juanjui')
+    expect(pedidoDelResumen('📋 Celular: 986403652\nProducto: cocina\nCiudad: Juanjui\nPendiente: medidas\n📱 Celular del cliente: +51986403652\nSe derivará automáticamente al abrir el horario\nNo se pudo derivar: el XLR8 no respondió. Derívalo a mano.\nDerivado por ATC a X (XLR8)')).toBe('Producto: cocina; Ciudad: Juanjui')
     expect(notaOtroCanal({ channel: 'whatsapp', resumen: '' })).toBeNull()
   })
 })
