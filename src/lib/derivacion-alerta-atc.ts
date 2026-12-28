@@ -121,7 +121,7 @@ export function pedidoDelResumen(resumen: string): string {
   const texto = resumen
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l && !notas.has(l) && !/^(Derivado|En espera|En cola|Se derivar)/.test(l))
+    .filter((l) => l && !notas.has(l) && !/^(Derivado|En espera|En cola|Se derivar|No se pudo derivar|El cliente confirmó que su pedido es para Perú)/.test(l))
     .map((l) => l.replace(/^📋\s*/u, ''))
     .filter((l) => !/^(📱|Celular|Tel[eé]fono|Pendiente)/iu.test(l))
     .join('; ')
