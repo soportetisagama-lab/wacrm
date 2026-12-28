@@ -2946,6 +2946,35 @@
     "replyPlaceholder": "Write the reply",
     "replyHint": "Published under the comment, as {line}.",
     "send": "Publish reply",
-    "replied": "Reply published"
+    "replied": "Reply published",
+    "section": {
+      "comments": "Comments",
+      "register": "Complaint register"
+    },
+    "complaints": {
+      "status": "Status",
+      "filter": {
+        "all": "All",
+        "pending": "Pending",
+        "in_progress": "In progress",
+        "resolved": "Resolved"
+      },
+      "empty": "No complaints registered.",
+      "loadFailed": "Could not load the complaint register.",
+      "notReady": "Migration 109 must be applied to use the complaint register.",
+      "noName": "No name",
+      "customer": "Customer",
+      "noContact": "no details yet",
+      "customerName": "Customer name",
+      "customerPhone": "Phone",
+      "note": "Note",
+      "notePlaceholder": "Order number, what happened and how it was solved",
+      "internalHint": "Only the team sees this: nothing is sent to the customer.",
+      "attend": "Attend",
+      "save": "Save",
+      "saved": "Complaint updated",
+      "saveFailed": "Could not save. Please try again.",
+      "handledBy": "Last handled by {name}, {date}"
+    }
   }
 }

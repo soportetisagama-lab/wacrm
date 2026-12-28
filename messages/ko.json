@@ -2946,6 +2946,35 @@
     "replyPlaceholder": "답글을 입력하세요",
     "replyHint": "{line} 이름으로 댓글 아래에 게시됩니다.",
     "send": "답글 게시",
-    "replied": "답글이 게시되었습니다"
+    "replied": "답글이 게시되었습니다",
+    "section": {
+      "comments": "댓글",
+      "register": "불만 접수 기록"
+    },
+    "complaints": {
+      "status": "상태",
+      "filter": {
+        "all": "전체",
+        "pending": "대기",
+        "in_progress": "처리 중",
+        "resolved": "해결됨"
+      },
+      "empty": "등록된 불만이 없습니다.",
+      "loadFailed": "불만 기록을 불러오지 못했습니다.",
+      "notReady": "불만 기록을 사용하려면 마이그레이션 109를 적용해야 합니다.",
+      "noName": "이름 없음",
+      "customer": "고객",
+      "noContact": "아직 정보 없음",
+      "customerName": "고객 이름",
+      "customerPhone": "휴대폰",
+      "note": "메모",
+      "notePlaceholder": "주문 번호, 내용 및 해결 방법",
+      "internalHint": "팀에게만 표시되며 고객에게 전송되지 않습니다.",
+      "attend": "처리",
+      "save": "저장",
+      "saved": "불만이 업데이트되었습니다",
+      "saveFailed": "저장하지 못했습니다. 다시 시도하세요.",
+      "handledBy": "최근 처리: {name}, {date}"
+    }
   }
 }

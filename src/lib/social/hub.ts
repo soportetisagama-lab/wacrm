@@ -83,7 +83,11 @@ async function readLine(target: LineTransferTarget): Promise<CommentInbox | null
  * account ever changes.
  */
 export function isHubAccount(accountId: string): boolean {
-  return accountId === (process.env.SOCIAL_HUB_ACCOUNT_ID?.trim() || INOX_ACCOUNT_ID)
+  return accountId === hubAccountId()
+}
+
+export function hubAccountId(): string {
+  return process.env.SOCIAL_HUB_ACCOUNT_ID?.trim() || INOX_ACCOUNT_ID
 }
 
 /** One line failing never hides the others. */

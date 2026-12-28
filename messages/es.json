@@ -2946,6 +2946,35 @@
     "replyPlaceholder": "Escribe la respuesta",
     "replyHint": "Se publica debajo del comentario, a nombre de {line}.",
     "send": "Publicar respuesta",
-    "replied": "Respuesta publicada"
+    "replied": "Respuesta publicada",
+    "section": {
+      "comments": "Comentarios",
+      "register": "Registro de reclamos"
+    },
+    "complaints": {
+      "status": "Estado",
+      "filter": {
+        "all": "Todos",
+        "pending": "Pendiente",
+        "in_progress": "En atención",
+        "resolved": "Resuelto"
+      },
+      "empty": "No hay reclamos registrados.",
+      "loadFailed": "No se pudo cargar el registro de reclamos.",
+      "notReady": "Falta aplicar la migración 109 para usar el registro de reclamos.",
+      "noName": "Sin nombre",
+      "customer": "Cliente",
+      "noContact": "sin datos todavía",
+      "customerName": "Nombre del cliente",
+      "customerPhone": "Celular",
+      "note": "Nota",
+      "notePlaceholder": "Número de pedido, qué pasó y cómo se resolvió",
+      "internalHint": "Solo lo ve el equipo: no se envía nada al cliente.",
+      "attend": "Atender",
+      "save": "Guardar",
+      "saved": "Reclamo actualizado",
+      "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+      "handledBy": "Última atención: {name}, {date}"
+    }
   }
 }

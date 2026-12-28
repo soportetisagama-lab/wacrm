@@ -27,6 +27,7 @@ import { runAperturaCierreSiToca } from '@/lib/xlr8/apertura-cierre'
 import { plantillaAntesDeDerivar, runReaperturaSiToca } from '@/lib/derivacion-reapertura'
 import { runNavidadSiToca } from '@/lib/navidad/envio'
 import { navidadEnCurso } from '@/lib/navidad/estado'
+import { runComplaintSyncIfDue } from '@/lib/social/complaints'
 import { runTikTokCommentSweepIfDue } from '@/lib/tiktok/comments'
 import { asesorReal } from '@/lib/conversations/perfil-sin-numero'
 
@@ -129,6 +130,10 @@ async function runFlowsCron(): Promise<Response> {
   // TikTok comments the webhook didn't bring (lib/tiktok/comments): every
   // 10 min, only with TikTok connected; never throws.
   void runTikTokCommentSweepIfDue(admin)
+
+  // Register of complaints left in comments (lib/social/complaints): every
+  // 10 min, only on the hub line; never throws.
+  void runComplaintSyncIfDue(admin)
 
   // Per-customer AI memory (lib/ai/learning/memory.ts): every 10 min,
   // fire-and-forget like the xlr8 sync. Never throws.

@@ -4,6 +4,7 @@ import { ForbiddenError, getCurrentAccount, toErrorResponse } from '@/lib/auth/a
 import { canModerateComments } from '@/lib/auth/roles'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { parseCommentAction } from '@/lib/social/comment-inbox'
+import { registerComplaints } from '@/lib/social/complaints'
 import { isHubAccount, loadHub, runHubAction } from '@/lib/social/hub'
 
 async function requireModerator() {
@@ -16,7 +17,10 @@ async function requireModerator() {
 export async function GET() {
   try {
     const ctx = await requireModerator()
-    return NextResponse.json(await loadHub(supabaseAdmin(), ctx.accountId))
+    const db = supabaseAdmin()
+    const hub = await loadHub(db, ctx.accountId)
+    await registerComplaints(db, ctx.accountId, hub.items)
+    return NextResponse.json(hub)
   } catch (err) {
     return toErrorResponse(err)
   }
