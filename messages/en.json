@@ -423,6 +423,7 @@
       "noticeFailed": "Couldn't notify the customer in this chat (the 24h window may have closed). The other line did message them."
     },
     "messageThread": {
+      "messageTooOld": "That message is very old. Scroll up to see it.",
       "messagesLoadFailed": "The messages could not be loaded.",
       "messagesLoadRetry": "Retry",
       "backToConversations": "Back to conversations",
