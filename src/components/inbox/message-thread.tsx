@@ -95,6 +95,8 @@ interface MessageThreadProps {
   contact: Contact | null;
   messages: Message[];
   onMessagesLoaded: (messages: Message[]) => void;
+  /** Message found by the inbox search: scrolled to once its chat loads. */
+  jumpTarget?: { conversationId: string; messageId: string } | null;
   onNewMessage: (message: Message) => void;
   onUpdateMessage: (id: string, updates: Partial<Message>) => void;
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
@@ -274,6 +276,7 @@ export function MessageThread({
   contact,
   messages,
   onMessagesLoaded,
+  jumpTarget = null,
   onNewMessage,
   onUpdateMessage,
   onStatusChange,
@@ -387,6 +390,8 @@ export function MessageThread({
     messagesRef.current = messages;
   });
   const [hasOlder, setHasOlder] = useState(false);
+  /** Chat whose newest page is already on screen. */
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const loadingOlderRef = useRef(false);
   // Set right before older messages are prepended, so the auto-scroll
@@ -523,6 +528,7 @@ export function MessageThread({
               );
         onMessagesLoadedRef.current([...olderKept, ...page]);
         setHasOlder(page.length === MESSAGES_PAGE_SIZE);
+        setLoadedId(conversationId);
         setLastCustomer(
           lastCustomerRow
             ? { conversationId, at: lastCustomerRow.created_at as string }
@@ -1182,6 +1188,19 @@ export function MessageThread({
     if (highlightTimer.current) clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightedId(null), 1600);
   }, [loadOlder]);
+
+  // Search result opened from the list: wait for the chat's own load (it
+  // scrolls to the bottom), then go to the message. Once per click.
+  const jumpedRef = useRef<typeof jumpTarget>(null);
+  useEffect(() => {
+    if (!jumpTarget || jumpedRef.current === jumpTarget) return;
+    if (jumpTarget.conversationId !== conversationId || loadedId !== conversationId) return;
+    const timer = setTimeout(() => {
+      jumpedRef.current = jumpTarget;
+      void jumpToMessage(jumpTarget.messageId);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [jumpTarget, conversationId, loadedId, jumpToMessage]);
 
   const handleStartReply = useCallback(
     (msg: Message) => {
