@@ -748,6 +748,8 @@ function InboxPageInner() {
   }, []);
 
   const handleNewMessage = useCallback((msg: Message) => {
+    // A send that finished after another chat was opened.
+    if (msg.conversation_id !== activeConversationIdRef.current) return;
     setMessages((prev) => {
       if (prev.some((m) => m.id === msg.id)) return prev;
       return [...prev, msg];
