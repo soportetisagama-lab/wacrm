@@ -585,8 +585,12 @@ function InboxPageInner() {
     [],
   );
 
+  // A message picked in the list's search: the thread scrolls to it.
+  const [jumpTarget, setJumpTarget] = useState<{ conversationId: string; messageId: string } | null>(null);
+
   const handleSelectConversation = useCallback(
-    (conv: Conversation) => {
+    (conv: Conversation, messageId?: string) => {
+      setJumpTarget(messageId ? { conversationId: conv.id, messageId } : null);
       // Re-clicking the already-active conversation must not clear its
       // messages. If it has none on screen (the read failed or is stuck),
       // the click asks for them again. The open chat is read from a ref so
@@ -909,6 +913,7 @@ function InboxPageInner() {
             contact={activeContact}
             messages={messages}
             onMessagesLoaded={handleMessagesLoaded}
+            jumpTarget={jumpTarget}
             onNewMessage={handleNewMessage}
             onUpdateMessage={handleUpdateMessage}
             onStatusChange={handleStatusChange}

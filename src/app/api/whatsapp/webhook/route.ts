@@ -15,6 +15,7 @@ import {
   findExistingContactByBsuid,
   isUniqueViolation,
 } from '@/lib/contacts/dedupe'
+import { shouldAutoName } from '@/lib/contacts/auto-name'
 import { reopenClosedConversation } from '@/lib/conversations/reopen'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
@@ -2690,8 +2691,8 @@ async function findOrCreateContactByPhone(
   )
 
   if (existingContact) {
-    // Update name if it changed
-    if (name && name !== existingContact.name) {
+    // The profile name never replaces one already set (see auto-name.ts)
+    if (shouldAutoName(existingContact, name)) {
       await supabaseAdmin()
         .from('contacts')
         .update({ name, updated_at: new Date().toISOString() })
@@ -2749,7 +2750,7 @@ async function findOrCreateContactByBsuid(
   )
 
   if (existingContact) {
-    if (name && name !== existingContact.name) {
+    if (shouldAutoName(existingContact, name)) {
       await supabaseAdmin()
         .from('contacts')
         .update({ name, updated_at: new Date().toISOString() })
