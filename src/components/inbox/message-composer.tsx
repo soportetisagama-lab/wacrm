@@ -14,6 +14,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from "react";
+import { useAuth } from "@/hooks/use-auth";
+import { useDraft } from "@/lib/inbox/drafts";
 import {
   Send,
   LayoutTemplate,
@@ -253,7 +255,9 @@ export function MessageComposer({
   // once on mount, same SSR-safe pattern as dashboard-shell.tsx.
   const embedded = useSyncExternalStore(subscribeNever, isEmbeddedApp, () => false);
 
-  const [text, setText] = useState("");
+  // Each chat has its own unsent text (WhatsApp-style draft).
+  const { user } = useAuth();
+  const [text, setText] = useDraft(user?.id, conversationId);
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -387,6 +391,11 @@ export function MessageComposer({
     el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
   }, []);
 
+  // Another chat's draft, or one that came back after a failed send.
+  useEffect(() => {
+    adjustHeight();
+  }, [text, conversationId, adjustHeight]);
+
   const handleSend = useCallback(async () => {
     const trimmed = text.trim();
     if (!trimmed || sending || sessionExpired) return;
@@ -401,7 +410,7 @@ export function MessageComposer({
     } finally {
       setSending(false);
     }
-  }, [text, sending, sessionExpired, onSend, replyTo?.id]);
+  }, [text, sending, sessionExpired, onSend, replyTo?.id, setText]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -458,7 +467,7 @@ export function MessageComposer({
       setSlashIndex(0);
       syncSlashToken(e.target.value, e.target.selectionStart ?? e.target.value.length);
     },
-    [adjustHeight, syncSlashToken]
+    [adjustHeight, setText, syncSlashToken]
   );
 
   // Ask the AI assistant for a suggested reply and drop it into the
@@ -503,7 +512,7 @@ export function MessageComposer({
     } finally {
       setDrafting(false);
     }
-  }, [drafting, conversationId, adjustHeight, t]);
+  }, [drafting, conversationId, setText, t, adjustHeight]);
 
   // ---- Interactive message + quick replies --------------------------
 
@@ -586,7 +595,7 @@ export function MessageComposer({
         }
       });
     },
-    [openInteractiveBuilder, adjustHeight],
+    [setText, openInteractiveBuilder, adjustHeight],
   );
 
   // Emoji picker: insert at the cursor (or replace the selection), like
@@ -606,7 +615,7 @@ export function MessageComposer({
         }
       });
     },
-    [text.length, adjustHeight],
+    [text.length, setText, adjustHeight],
   );
 
   const openQuickReplyPicker = useCallback((createTitle: string | null = null) => {
@@ -643,7 +652,7 @@ export function MessageComposer({
         }
       });
     },
-    [slashToken, text, openInteractiveBuilder, adjustHeight],
+    [slashToken, text, setText, openInteractiveBuilder, adjustHeight],
   );
 
   // "Crear «nombre»" — the typed name wasn't found; open the picker's
@@ -653,7 +662,7 @@ export function MessageComposer({
     setSlashToken(null);
     if (token) setText((prev) => replaceSlashToken(prev, token, "").text);
     openQuickReplyPicker(token?.query ?? "");
-  }, [slashToken, openQuickReplyPicker]);
+  }, [slashToken, setText, openQuickReplyPicker]);
 
   const handleComposerKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {

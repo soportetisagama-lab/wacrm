@@ -68,6 +68,7 @@ import { CallContactButton, callContact } from '@/components/calls/call-contact-
 import { MobileThreadTags } from './mobile-thread-tags';
 import { buildReplyPreview } from './reply-quote';
 import { toast } from 'sonner';
+import { getDraft, setDraft } from '@/lib/inbox/drafts';
 import { canBeAssignedConversation, channelOfRow } from '@/lib/auth/roles';
 import { readJsonBody } from '@/lib/http/response-body';
 import {
@@ -222,6 +223,7 @@ const MessageRow = memo(function MessageRow({
   parent,
   customerLabel,
   highlighted,
+  searchHit,
   reactions,
   currentUserId,
   handlers,
@@ -231,6 +233,7 @@ const MessageRow = memo(function MessageRow({
   parent: Message | null;
   customerLabel: string;
   highlighted: boolean;
+  searchHit: boolean;
   reactions: MessageReaction[] | undefined;
   currentUserId: string | undefined;
   handlers: MessageRowHandlers;
@@ -260,6 +263,7 @@ const MessageRow = memo(function MessageRow({
         message={message}
         reply={reply}
         highlighted={highlighted}
+        searchHit={searchHit}
         reactions={reactions}
         currentUserId={currentUserId}
         onToggleReaction={(emoji) =>
@@ -797,6 +801,12 @@ export function MessageThread({
       };
       onNewMessage(optimisticMsg);
       setReplyTo(null);
+      // Not sent: the text goes back to its chat's box, unless something
+      // new was typed there meanwhile.
+      const keepAsDraft = () => {
+        const owner = user?.id ?? '';
+        if (!getDraft(owner, conversation.id)) setDraft(owner, conversation.id, text);
+      };
 
       try {
         const res = await fetch('/api/whatsapp/send', {
@@ -818,6 +828,7 @@ export function MessageThread({
           toast.error(`Failed to send: ${reason}`);
           // Mark the optimistic bubble as failed so the user sees what happened
           onUpdateMessage(tempId, { status: 'failed' });
+          keepAsDraft();
           return;
         }
 
@@ -830,9 +841,10 @@ export function MessageThread({
         const reason = err instanceof Error ? err.message : 'network error';
         toast.error(`Failed to send: ${reason}`);
         onUpdateMessage(tempId, { status: 'failed' });
+        keepAsDraft();
       }
     },
-    [conversation, onNewMessage, onUpdateMessage]
+    [conversation, onNewMessage, onUpdateMessage, user?.id]
   );
 
   const handleSendMedia = useCallback(
@@ -1879,6 +1891,7 @@ export function MessageThread({
                           'Unknown'
                         }
                         highlighted={highlightedId === msg.id}
+                        searchHit={jumpTarget?.messageId === msg.id}
                         reactions={reactionsByMessageId.get(msg.id)}
                         currentUserId={user?.id}
                         handlers={rowHandlers}

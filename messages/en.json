@@ -364,6 +364,7 @@
       "deepLinkFailed": "The conversation could not be opened. It may not exist or you may not have access."
     },
     "conversationList": {
+      "draft": "Draft:",
       "searchPlaceholder": "Search name, number or message...",
       "chatsSection": "Chats",
       "messagesSection": "Messages",
