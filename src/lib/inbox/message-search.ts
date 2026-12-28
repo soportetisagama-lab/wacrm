@@ -1,15 +1,12 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-
 /**
  * Search inside the messages of every chat, like WhatsApp's "Mensajes"
- * section. Runs with the viewer's own session, so RLS decides which chats
- * they can find anything in.
+ * section. The query itself runs in /api/inbox/message-search.
  */
 
 /** Shorter searches match nearly everything: only names and phones then. */
 export const MESSAGE_SEARCH_MIN = 3;
 /** Newest matches kept per search. */
-export const MESSAGE_SEARCH_LIMIT = 200;
+export const MESSAGE_SEARCH_LIMIT = 100;
 
 export interface MessageHit {
   id: string;
@@ -51,26 +48,24 @@ function quoted(value: string): string {
   return `"${value.replace(/[\\"]/g, "\\$&")}"`;
 }
 
+/** One PostgREST `or` filter per word: every word must appear, in the text
+ *  or in the audio's transcript. */
+export function messageSearchFilters(query: string): string[] {
+  return searchPatterns(query).map(
+    (p) => `content_text.imatch.${quoted(p)},transcript.imatch.${quoted(p)}`,
+  );
+}
+
 export async function searchMessages(
-  db: SupabaseClient,
   query: string,
-  opts: { onlyCustomer: boolean; assignedAgentId?: string | null; signal?: AbortSignal },
+  opts: { onlyCustomer: boolean; assignedAgentId: string | null; signal: AbortSignal },
 ): Promise<MessageHit[]> {
-  const columns = "id, conversation_id, sender_type, content_text, transcript, created_at";
-  let q = db
-    .from("messages")
-    .select(opts.assignedAgentId ? `${columns}, conversations!inner(assigned_agent_id)` : columns);
-  // Every word must appear, in the text or in the audio's transcript.
-  for (const p of searchPatterns(query)) {
-    q = q.or(`content_text.imatch.${quoted(p)},transcript.imatch.${quoted(p)}`);
-  }
-  if (opts.onlyCustomer) q = q.eq("sender_type", "customer");
-  if (opts.assignedAgentId) q = q.eq("conversations.assigned_agent_id", opts.assignedAgentId);
-  let page = q.order("created_at", { ascending: false }).limit(MESSAGE_SEARCH_LIMIT);
-  if (opts.signal) page = page.abortSignal(opts.signal);
-  const { data, error } = await page;
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as MessageHit[];
+  const params = new URLSearchParams({ q: query });
+  if (opts.onlyCustomer) params.set("customer", "1");
+  if (opts.assignedAgentId) params.set("agent", opts.assignedAgentId);
+  const res = await fetch(`/api/inbox/message-search?${params}`, { signal: opts.signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()) as { hits: MessageHit[] }).hits;
 }
 
 /** The piece of the message around the first match, split so the matches
