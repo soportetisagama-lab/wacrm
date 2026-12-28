@@ -15,7 +15,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
-import { CHANNEL_LABEL } from '@/lib/channels/types'
+import { CHANNEL_LABEL, type SocialChannel } from '@/lib/channels/types'
 import { sendPushToUser } from '@/lib/notifications/push-send'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
@@ -25,6 +25,7 @@ import {
   matchHideWord,
   type AlertReason,
   type Classification,
+  type CommentDecision,
 } from './comment-classify'
 import { setCommentHidden } from './graph'
 import { sendAlertToHub } from './hub-alert'
@@ -55,7 +56,15 @@ export async function loadModerationSettings(db: SupabaseClient, accountId: stri
 /** What answering a comment ended in, from the agent's point of view. */
 export type ReachResult = 'sent' | 'already' | 'failed'
 
+/** A comment of any network (TikTok's come from lib/tiktok/comments). */
+export type ModeratedComment = Omit<SocialCommentEvent, 'channel'> & { channel: SocialChannel }
+
 export interface ModerationDeps {
+  /** TikTok: its own decision table and way of hiding. Default: Meta's. */
+  decide?: (classification: Classification, word: string | null) => CommentDecision
+  hide?: () => Promise<string | null>
+  /** Record and act, but alert nobody (an old comment found late). */
+  quiet?: boolean
   /** Private message, with the public reply under the comment if asked. */
   reachPrivately: (opts: { publicReply: boolean }) => Promise<ReachResult>
   /** The normal automatic reply (public + private), if it's switched on. */
@@ -88,7 +97,7 @@ export async function applyHidden(
 async function claim(
   db: SupabaseClient,
   accountId: string,
-  comment: SocialCommentEvent,
+  comment: ModeratedComment,
   mode: 'observe' | 'on',
 ): Promise<{ ok: boolean; alreadyHidden: boolean }> {
   const { error } = await db.from(TABLE).insert({
@@ -127,7 +136,7 @@ async function claim(
 export async function moderateComment(
   db: SupabaseClient,
   config: ConfigForModeration,
-  comment: SocialCommentEvent,
+  comment: SocialCommentEvent | (ModeratedComment & { channel: 'tiktok' }),
   settings: ModerationSettings,
   deps: ModerationDeps,
 ): Promise<void> {
@@ -142,7 +151,7 @@ export async function moderateComment(
   const classification: Classification = text
     ? await classifyComment(db, config.account_id, text)
     : { category: 'otro', sure: true }
-  const decision = decideComment(classification, word)
+  const decision = (deps.decide ?? decideComment)(classification, word)
 
   const record: Record<string, unknown> = {
     category: classification?.category ?? null,
@@ -166,7 +175,10 @@ export async function moderateComment(
       }
     }
     if (hide && !claimed.alreadyHidden) {
-      const hideError = await applyHidden(config, comment.channel, comment.commentId, true)
+      const hideError =
+        comment.channel === 'tiktok'
+          ? await (deps.hide?.() ?? 'Sin acceso a TikTok.')
+          : await applyHidden(config, comment.channel, comment.commentId, true)
       record.hidden = hideError === null
       record.hide_error = hideError
       if (hideError) {
@@ -184,11 +196,12 @@ export async function moderateComment(
     .eq('comment_id', comment.commentId)
   if (error) console.error('[comment-agent] review not stored:', error.message)
 
-  if (acting && alert) {
+  if (acting && alert && !deps.quiet) {
     const visible = !(record.hidden === true || claimed.alreadyHidden)
     // Safe to group only when nobody is left waiting because of it.
     const outageOnly =
-      alert === 'ocultar' || (alert === 'sin_ia' && (record.dm_status === 'sent' || record.dm_status === 'already'))
+      alert === 'ocultar' ||
+      (alert === 'sin_ia' && (comment.channel === 'tiktok' || record.dm_status === 'sent' || record.dm_status === 'already'))
     await alertCommunityManagers(db, config.account_id, comment, alert, { visible, outageOnly })
   }
   console.log(
@@ -252,7 +265,7 @@ export async function notifyCommentAlert(
 async function alertCommunityManagers(
   db: SupabaseClient,
   accountId: string,
-  comment: SocialCommentEvent,
+  comment: ModeratedComment,
   reason: AlertReason,
   { visible, outageOnly }: { visible: boolean; outageOnly: boolean },
 ): Promise<void> {
