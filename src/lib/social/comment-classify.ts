@@ -123,7 +123,9 @@ export function decideComment(classification: Classification, matchedWord: strin
     return matchedWord ? { ...base, hide: true, alert: 'sin_ia' } : { ...base, dm: true, alert: 'sin_ia' }
   }
   const { category, sure } = classification
-  if (!sure && !matchedWord) return { ...base, dm: true, alert: 'dudoso' }
+  // Jimmy (2026-12-28): whoever complains is never written to in private,
+  // not even when it is only probably a complaint.
+  if (!sure && !matchedWord) return { ...base, dm: category !== 'reclamo', alert: 'dudoso' }
   switch (category) {
     case 'insulto':
     case 'spam':
