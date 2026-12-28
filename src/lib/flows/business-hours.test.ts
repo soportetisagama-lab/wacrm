@@ -41,12 +41,12 @@ describe("isWithinBusinessHours", () => {
     expect(isWithinBusinessHours(new Date("2024-01-05T22:30:00Z"))).toBe(false);
   });
 
-  it("Saturday 8:29am Peru — before the shorter Saturday window opens", () => {
-    expect(isWithinBusinessHours(new Date("2024-01-06T13:29:00Z"))).toBe(false);
+  it("Saturday 7:59am Peru — before the Saturday window opens", () => {
+    expect(isWithinBusinessHours(new Date("2024-01-06T12:59:00Z"))).toBe(false);
   });
 
-  it("Saturday 8:30am Peru — start of the Saturday window, inclusive", () => {
-    expect(isWithinBusinessHours(new Date("2024-01-06T13:30:00Z"))).toBe(true);
+  it("Saturday 8:00am Peru — start of the Saturday window, inclusive", () => {
+    expect(isWithinBusinessHours(new Date("2024-01-06T13:00:00Z"))).toBe(true);
   });
 
   it("Saturday 12:29pm Peru — one minute before the Saturday window closes", () => {
@@ -90,12 +90,12 @@ describe("nextOpeningPhrase", () => {
     expect(nextOpeningPhrase(new Date("2024-01-03T01:00:00Z"))).toBe("mañana a las 8:00 am");
   });
 
-  it("Friday 7:00pm — names Saturday and its later opening", () => {
-    expect(nextOpeningPhrase(new Date("2024-01-06T00:00:00Z"))).toBe("mañana sábado a las 8:30 am");
+  it("Friday 7:00pm — names Saturday", () => {
+    expect(nextOpeningPhrase(new Date("2024-01-06T00:00:00Z"))).toBe("mañana sábado a las 8:00 am");
   });
 
-  it("Saturday 7:00am — Saturday opens at 8:30", () => {
-    expect(nextOpeningPhrase(new Date("2024-01-06T12:00:00Z"))).toBe("hoy a las 8:30 am");
+  it("Saturday 7:00am — Saturday opens at 8:00", () => {
+    expect(nextOpeningPhrase(new Date("2024-01-06T12:00:00Z"))).toBe("hoy a las 8:00 am");
   });
 
   it("Saturday 3:00pm — skips the closed Sunday", () => {
