@@ -96,6 +96,7 @@ describe('complaints are never written to in private', () => {
         expect(decideComment({ category: 'reclamo', sure }, word).dm).toBe(false)
       }
     }
-    expect(decideComment({ category: 'reclamo', sure: false }, null)).toMatchObject({ hide: false, alert: 'dudoso' })
+    // A probable complaint is hidden like a clear one.
+    expect(decideComment({ category: 'reclamo', sure: false }, null)).toMatchObject({ hide: true, alert: 'reclamo' })
   })
 })
