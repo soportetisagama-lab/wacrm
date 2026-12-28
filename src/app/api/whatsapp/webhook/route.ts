@@ -29,6 +29,7 @@ import {
 import { engineSendText } from '@/lib/flows/meta-send'
 import { restartWelcomeAfterPhoneKnown } from '@/lib/flows/welcome'
 import { completeHandoffAwaitingPhone, dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
+import { puedeSerReclamo, reclamoEnCurso, turnoDeReclamo } from '@/lib/ai/reclamo'
 import {
   ASK_PHONE_TEXT,
   appendPhoneAfterHandoffNote,
@@ -1621,14 +1622,20 @@ async function processMessage(
   //      that is just the number typed out (extractTypedPhone) — and
   //      in that case #1 is skipped too, so we don't ask again for the
   //      number they just gave us.
+  // Reclamos (lib/ai/reclamo.ts): esa ruta pide el celular con sus propias
+  // palabras; ni botón, ni menú, ni derivación de venta al recibirlo.
+  const enReclamo = await reclamoEnCurso(supabaseAdmin(), conversation.id)
   const typedAttempt =
     !contactRecord.phone && message.type === 'text'
       ? classifyTypedPhone(message.text?.body ?? '')
       : null
+  // Puede ser un reclamo: el botón espera a que turnoDeReclamo lo confirme.
+  let botonCelularPendiente = false
   if (
     !contactRecord.phone &&
     contactRecord.whatsapp_user_id &&
     requestContactInfoEnabled &&
+    !enReclamo &&
     typedAttempt?.kind !== 'phone' &&
     message.type !== 'reaction' &&
     message.type !== 'contacts' &&
@@ -1637,13 +1644,17 @@ async function processMessage(
     // a button on every message would be one ask too many.
     !(await isAwaitingPhoneHandoff(supabaseAdmin(), conversation.id))
   ) {
-    await sendBsuidContactInfoRequest(
-      conversation.id,
-      contactRecord.whatsapp_user_id,
-      phoneNumberId,
-      accessToken,
-      typedAttempt?.kind
-    )
+    if (puedeSerReclamo(message.text?.body ?? '')) {
+      botonCelularPendiente = true
+    } else {
+      await sendBsuidContactInfoRequest(
+        conversation.id,
+        contactRecord.whatsapp_user_id,
+        phoneNumberId,
+        accessToken,
+        typedAttempt?.kind
+      )
+    }
   }
   const promotedPhone = await promoteBsuidContactPhoneIfRequested(message, accountId, contactRecord)
 
@@ -1676,7 +1687,7 @@ async function processMessage(
   // sent and get released to the AI assistant.
   // A handoff on hold for this number (lib/ai/awaiting-phone.ts) wins
   // over the welcome: it's completed below, once this message is stored.
-  const phoneJustKnown = Boolean(contactOutcome.phoneJustPromoted || promotedPhone)
+  const phoneJustKnown = !enReclamo && Boolean(contactOutcome.phoneJustPromoted || promotedPhone)
   const handoffAwaitingPhone = phoneJustKnown
     ? await isAwaitingPhoneHandoff(supabaseAdmin(), conversation.id)
     : false
@@ -1960,7 +1971,36 @@ async function processMessage(
         configOwnerUserId,
       })
     : false
-  const phoneMessageConsumed = welcomeStartedFromPhone || handoffDoneFromPhone || derivedFromPhone
+  // Reclamo: disculpa y aviso a la ATC; nada más contesta ni deriva este
+  // mensaje (ni siquiera Navidad).
+  const reclamo =
+    !welcomeStartedFromPhone &&
+    !handoffDoneFromPhone &&
+    !derivedFromPhone &&
+    (await turnoDeReclamo(
+      supabaseAdmin(),
+      {
+        accountId,
+        userId: configOwnerUserId,
+        conversationId: conversation.id,
+        contactId: contactRecord.id,
+      },
+      {
+        texto: contentText ?? message.text?.body ?? '',
+        esBoton: !!interactiveReplyId || message.type === 'button',
+      },
+    ))
+  if (botonCelularPendiente && !reclamo && contactRecord.whatsapp_user_id) {
+    await sendBsuidContactInfoRequest(
+      conversation.id,
+      contactRecord.whatsapp_user_id,
+      phoneNumberId,
+      accessToken,
+      typedAttempt?.kind
+    )
+  }
+  const phoneMessageConsumed =
+    welcomeStartedFromPhone || handoffDoneFromPhone || derivedFromPhone || reclamo
 
   // Navidad (lib/navidad/envio.ts; se apaga con NAVIDAD_ENVIO=0): del 24 al
   // 28 sus botones se contestan aquí y el resto lo contesta su IA, en lugar
@@ -1994,6 +2034,7 @@ async function processMessage(
   // for this inbound. See handleTemplateButtonReply's own doc comment.
   const templateButtonConsumed =
     !navidad &&
+    !reclamo &&
     !handoffDoneFromPhone &&
     message.type === 'button'
       ? await handleTemplateButtonReply(
@@ -2012,6 +2053,7 @@ async function processMessage(
   const templateButtonAutomationConsumed =
     !navidad &&
     !templateButtonConsumed &&
+    !reclamo &&
     !handoffDoneFromPhone &&
     message.type === 'button' &&
     message.button
@@ -2193,6 +2235,7 @@ async function processMessage(
   // foto, etc. Si viene de un anuncio se deriva como siempre.
   const telefonoDerivacion = promotedPhone ?? contactRecord.phone
   if (
+    !reclamo &&
     !derivedFromPhone &&
     !(sinTextoReal && !sinTextoVieneDeAnuncio) &&
     !esNumeroExtranjero(telefonoDerivacion) &&
@@ -2204,6 +2247,7 @@ async function processMessage(
   // ya confirmó que su pedido es para Perú, se deriva ya a un asesor.
   // Solo mensajes con texto (la IA no revisa stickers ni fotos sin texto).
   if (
+    !reclamo &&
     !derivedFromPhone &&
     extranjeroFueraPeru !== 'despedida' &&
     inboundText.trim() !== '' &&
@@ -2219,7 +2263,7 @@ async function processMessage(
   // so users can pick whichever semantic they want; an automation that
   // listens to only one trigger runs only when that trigger matches.
   if (contactOutcome.wasCreated) automationTriggers.unshift('new_contact_created')
-  if (isFirstInboundMessage) automationTriggers.unshift('first_inbound_message')
+  if (isFirstInboundMessage && !reclamo) automationTriggers.unshift('first_inbound_message')
   // Awaited — not fire-and-forget. We're inside the route's `after()`
   // block, which only keeps the function alive for promises it can see, so
   // a detached dispatch can be frozen part-way through: the log row is

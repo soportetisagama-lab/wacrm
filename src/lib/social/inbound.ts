@@ -41,6 +41,7 @@ import {
   socialClosingTextFor,
   swapHeldMarker,
 } from '@/lib/ai/awaiting-phone'
+import { reclamoEnCurso, turnoDeReclamo } from '@/lib/ai/reclamo'
 import { restartWelcomeAfterPhoneKnown } from '@/lib/flows/welcome'
 import { extractTypedPhone } from '@/lib/whatsapp/phone-utils'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
@@ -412,6 +413,9 @@ export async function processSocialEvent(db: SupabaseClient, event: SocialInboun
   //     finds the number and follows the flow's own Peru / foreign branch;
   //   - the AI already talking (no hold, no flow): saved, the AI goes on;
   // and nothing else answers this message.
+  // Reclamos (lib/ai/reclamo.ts): el número escrito solo se guarda; ni
+  // menú, ni traspaso de venta.
+  const enReclamo = await reclamoEnCurso(db, conversation.id)
   let handoffDoneFromPhone = false
   const typedPhone =
     event.kind === 'message' && !interactiveReplyId && event.text && 'contact_phone' in contact && !contact.contact_phone
@@ -424,7 +428,7 @@ export async function processSocialEvent(db: SupabaseClient, event: SocialInboun
       .eq('id', contact.id)
     if (phoneErr) {
       console.error('[social webhook] saving the typed phone failed:', phoneErr.message)
-    } else {
+    } else if (!enReclamo) {
       const marker = await loadHandoffSummary(db, conversation.id)
       const held = parseAwaitingPhone(marker)
       if (held && marker && !held.options.welcome) {
@@ -454,6 +458,18 @@ export async function processSocialEvent(db: SupabaseClient, event: SocialInboun
         })
       }
     }
+  }
+
+  if (
+    !handoffDoneFromPhone &&
+    (await turnoDeReclamo(
+      db,
+      { accountId, userId: config.user_id, conversationId: conversation.id, contactId: contact.id },
+      { texto: contentText ?? '', esBoton: !!interactiveReplyId },
+    ))
+  ) {
+    await emitMessageReceived()
+    return
   }
 
   // ---- Derivación automática (Facebook / Instagram) -------------------

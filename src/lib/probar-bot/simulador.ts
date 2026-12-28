@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
+import { turnoDeReclamo } from '@/lib/ai/reclamo'
 import { routeAcknowledgement } from '@/lib/conversations/acknowledgement'
 import { routeExtranjeroFueraDePeru } from '@/lib/extranjero-fuera-peru'
 import { reopenClosedConversation } from '@/lib/conversations/reopen'
@@ -367,6 +368,21 @@ export async function procesarEntradaPrueba(
   await runEnModoPrueba({ conversationId: sesion.conversationId, findeSimulado }, async () => {
     const isInteractive = entrada.kind === 'interactive'
     const texto = entrada.kind === 'text' ? entrada.text : entrada.replyTitle
+
+    if (
+      await turnoDeReclamo(
+        db,
+        {
+          accountId: sesion.accountId,
+          userId: sesion.configOwnerUserId,
+          conversationId: sesion.conversationId,
+          contactId: sesion.contactId,
+        },
+        { texto, esBoton: isInteractive },
+      )
+    ) {
+      return
+    }
 
     const extranjero = await routeExtranjeroFueraDePeru({
       accountId: sesion.accountId,
