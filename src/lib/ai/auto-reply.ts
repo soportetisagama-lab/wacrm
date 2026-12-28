@@ -63,6 +63,7 @@ import {
   type ContactPhoneState,
   type HeldHandoffOptions,
 } from './awaiting-phone'
+import { atenderReclamoVigente, turnoDeReclamo } from './reclamo'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -1466,14 +1467,48 @@ export async function dispatchInboundToAiReply(
     if (args.audio) {
       const transcript = await transcribeBeforeBurst(db, args)
       base = { ...args, audio: undefined, isTextMessage: Boolean(transcript) }
+      // Reclamo dictado en un audio: misma ruta que uno escrito (./reclamo).
+      if (
+        transcript &&
+        (await turnoDeReclamo(
+          db,
+          {
+            accountId: args.accountId,
+            userId: args.configOwnerUserId,
+            conversationId: args.conversationId,
+            contactId: args.contactId,
+          },
+          { texto: transcript },
+        ))
+      ) {
+        return
+      }
     }
     await runDebounced(db, args.conversationId, async ({ rerunSince }) => {
+      if (await atendidoComoReclamo(db, args)) return
       const next = await argsForPendingBurst(db, base, rerunSince)
       if (next) await runAutoReplyNow(next)
     })
   } catch (err) {
     console.error('[ai auto-reply] debounce wrapper failed:', err)
   }
+}
+
+/**
+ * El chat pasó a reclamo (./reclamo) mientras esperaba o contestaba este
+ * turno: lo atiende esa ruta. Va antes de contar lo pendiente, porque la
+ * hora de Meta puede dejar fuera al mensaje del reclamo.
+ */
+function atendidoComoReclamo(
+  db: ReturnType<typeof supabaseAdmin>,
+  args: Pick<DispatchArgs, 'accountId' | 'configOwnerUserId' | 'conversationId' | 'contactId'>,
+): Promise<boolean> {
+  return atenderReclamoVigente(db, {
+    accountId: args.accountId,
+    userId: args.configOwnerUserId,
+    conversationId: args.conversationId,
+    contactId: args.contactId,
+  })
 }
 
 /**
@@ -1562,6 +1597,7 @@ export async function runAutoReplyForPendingBurst(
   since: number,
 ): Promise<void> {
   try {
+    if (await atendidoComoReclamo(supabaseAdmin(), args)) return
     const next = await argsForPendingBurst(
       supabaseAdmin(),
       { ...args, isTextMessage: true, isImageMessage: false },
@@ -1583,6 +1619,7 @@ export async function runAutoReplyForPendingBurst(
 export async function runAutoReplyForOrphanedWindow(
   args: Omit<DispatchArgs, 'isTextMessage' | 'isImageMessage' | 'audio'>,
 ): Promise<void> {
+  if (await atendidoComoReclamo(supabaseAdmin(), args)) return
   const burst = await summarizePendingBurst(supabaseAdmin(), args.conversationId, { orphaned: true })
   if (burst && burst.count === 0) return
   await runAutoReplyNow({
