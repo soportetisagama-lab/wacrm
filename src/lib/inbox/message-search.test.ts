@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messageSearchFilters, searchPatterns, snippetParts } from "./message-search";
+import { highlightParts, matchesSearch, messageSearchFilters, searchPatterns, snippetParts } from "./message-search";
 
 describe("searchPatterns", () => {
   it("ignores accents and capitals", () => {
@@ -34,6 +34,18 @@ describe("messageSearchFilters", () => {
   it("quotes what the user types so it can't change the filter", () => {
     expect(messageSearchFilters('x",id')).toEqual([
       'content_text.imatch."x\\",[iíìïî]d",transcript.imatch."x\\",[iíìïî]d"',
+    ]);
+  });
+});
+
+describe("names in the chat list", () => {
+  it("finds and marks the name whatever its accents", () => {
+    expect(matchesSearch("Lucía Romero", "lucia")).toBe(true);
+    expect(matchesSearch("Pedro Tello", "lucia")).toBe(false);
+    expect(highlightParts("ortegavivarlucia94", "lucia")).toEqual([
+      { text: "ortegavivar", match: false },
+      { text: "lucia", match: true },
+      { text: "94", match: false },
     ]);
   });
 });

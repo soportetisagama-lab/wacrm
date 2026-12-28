@@ -43,7 +43,13 @@ import { isEmbeddedApp } from "@/lib/mobile-app";
 import { useAuth } from "@/hooks/use-auth";
 import { ConversationTagsDialog } from "./conversation-tags-dialog";
 import { MessageSearchResults } from "./message-search-results";
-import { MESSAGE_SEARCH_MIN } from "@/lib/inbox/message-search";
+import { HighlightedText } from "./highlighted-text";
+import {
+  MESSAGE_SEARCH_MIN,
+  highlightParts,
+  matchesSearch,
+  snippetParts,
+} from "@/lib/inbox/message-search";
 import { withoutBroadcastTags } from "@/lib/tags/broadcast-tags";
 
 /** Chats shown first on the initial load, before the full list. */
@@ -553,14 +559,14 @@ export function ConversationList({
     const q = search.trim().toLowerCase();
     const qDigits = toDigits(search);
     return inFilters.filter((c) => {
-      const name = c.contact?.name?.toLowerCase() ?? "";
+      const nameMatches = matchesSearch(c.contact?.name ?? "", search);
       const phone = c.contact?.phone ?? "";
       const username = c.contact?.channel_username?.toLowerCase() ?? "";
       const phoneMatches = qDigits.length > 0 && toDigits(phone).includes(qDigits);
       // The last message shows up in "Mensajes" when that section is on.
       const lastMsgMatches =
         !searchingMessages && (c.last_message_text?.toLowerCase() ?? "").includes(q);
-      return name.includes(q) || phoneMatches || lastMsgMatches || (!!username && username.includes(q.replace(/^@/, "")));
+      return nameMatches || phoneMatches || lastMsgMatches || (!!username && username.includes(q.replace(/^@/, "")));
     });
   }, [inFilters, search, searchingMessages]);
 
@@ -1083,6 +1089,7 @@ export function ConversationList({
                 t={t}
                 embedded={embedded}
                 isPinned={pinnedAt.has(conv.id)}
+                highlight={messageQuery}
                 onTogglePin={handleTogglePin}
                 assignedAgentName={
                   // An Asesor already knows their own chats are theirs —
@@ -1128,6 +1135,8 @@ interface ConversationItemProps {
   t: ReturnType<typeof useTranslations>;
   embedded?: boolean;
   isPinned: boolean;
+  /** What is typed in the search box, shown in bold in the row. */
+  highlight: string;
   onTogglePin: (conversationId: string) => void;
   /** Web only (see the render call) — null when unassigned. */
   assignedAgentName: string | null;
@@ -1144,6 +1153,7 @@ const ConversationItem = memo(function ConversationItem({
   t,
   embedded = false,
   isPinned,
+  highlight,
   onTogglePin,
   assignedAgentName,
   badgeTags,
@@ -1294,7 +1304,11 @@ const ConversationItem = memo(function ConversationItem({
                 embedded ? "text-[15px] font-semibold" : "text-sm font-medium"
               )}
             >
-              {displayName}
+              {highlight ? (
+                <HighlightedText parts={highlightParts(displayName, highlight)} />
+              ) : (
+                displayName
+              )}
             </span>
           </div>
           <span className="flex shrink-0 items-center gap-1">
@@ -1331,7 +1345,16 @@ const ConversationItem = memo(function ConversationItem({
               embedded ? "text-[13px] text-muted-foreground/80" : "text-xs"
             )}
           >
-            {conversation.last_message_text || t("noMessagesYet")}
+            {highlight && conversation.last_message_text ? (
+              <HighlightedText
+                parts={snippetParts(
+                  { content_text: conversation.last_message_text, transcript: null },
+                  highlight,
+                )}
+              />
+            ) : (
+              conversation.last_message_text || t("noMessagesYet")
+            )}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {hasUnread && (
