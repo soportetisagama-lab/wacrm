@@ -68,6 +68,29 @@ export async function searchMessages(
   return ((await res.json()) as { hits: MessageHit[] }).hits;
 }
 
+/** Whether every searched word is in `text`, ignoring accents and capitals. */
+export function matchesSearch(text: string, query: string): boolean {
+  const patterns = searchPatterns(query);
+  const nfc = text.normalize("NFC");
+  return patterns.length > 0 && patterns.every((p) => new RegExp(p, "iu").test(nfc));
+}
+
+/** `text` split so what matches the search can be shown in bold. */
+export function highlightParts(text: string, query: string): { text: string; match: boolean }[] {
+  const patterns = searchPatterns(query);
+  const nfc = text.normalize("NFC");
+  if (patterns.length === 0) return [{ text: nfc, match: false }];
+  const parts: { text: string; match: boolean }[] = [];
+  let last = 0;
+  for (const m of nfc.matchAll(new RegExp(patterns.join("|"), "giu"))) {
+    if (m.index > last) parts.push({ text: nfc.slice(last, m.index), match: false });
+    parts.push({ text: m[0], match: true });
+    last = m.index + m[0].length;
+  }
+  if (last < nfc.length) parts.push({ text: nfc.slice(last), match: false });
+  return parts;
+}
+
 /** The piece of the message around the first match, split so the matches
  *  can be highlighted. */
 export function snippetParts(
@@ -89,15 +112,5 @@ export function snippetParts(
     const space = flat.indexOf(" ", first - 24);
     start = space >= 0 && space < first ? space + 1 : first;
   }
-  const text = (start > 0 ? "…" : "") + flat.slice(start, start + 160);
-
-  const parts: { text: string; match: boolean }[] = [];
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index > last) parts.push({ text: text.slice(last, m.index), match: false });
-    parts.push({ text: m[0], match: true });
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) parts.push({ text: text.slice(last), match: false });
-  return parts;
+  return highlightParts((start > 0 ? "…" : "") + flat.slice(start, start + 160), query);
 }
