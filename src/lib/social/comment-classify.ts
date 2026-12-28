@@ -161,7 +161,7 @@ export function decideTikTokComment(
   const base: CommentDecision = { hide: matchedWord !== null, dm: false, publicReply: false, alert: null, asToday: false }
   if (!classification) return { ...base, alert: 'sin_ia' }
   const { category, sure } = classification
-  if (!sure && !matchedWord) return { ...base, alert: 'dudoso' }
+  if (!sure && !matchedWord && category !== 'reclamo') return { ...base, alert: 'dudoso' }
   switch (category) {
     case 'insulto':
     case 'spam':
