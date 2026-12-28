@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { HighlightedText } from "./highlighted-text";
 import {
   MESSAGE_SEARCH_LIMIT,
   searchMessages,
@@ -132,15 +133,7 @@ export function MessageSearchResults({
               </span>
               <span className="mt-0.5 line-clamp-2 text-xs break-words text-muted-foreground">
                 {hit.sender_type !== "customer" && <span>{t("sentByUs")} </span>}
-                {parts.map((p, i) =>
-                  p.match ? (
-                    <mark key={i} className="bg-transparent font-semibold text-primary">
-                      {p.text}
-                    </mark>
-                  ) : (
-                    <span key={i}>{p.text}</span>
-                  ),
-                )}
+                <HighlightedText parts={parts} />
               </span>
             </button>
           ))}
