@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchPatterns, snippetParts } from "./message-search";
+import { messageSearchFilters, searchPatterns, snippetParts } from "./message-search";
 
 describe("searchPatterns", () => {
   it("ignores accents and capitals", () => {
@@ -27,5 +27,13 @@ describe("snippetParts", () => {
   it("uses the transcript when the match is in the audio", () => {
     const parts = snippetParts({ content_text: null, transcript: "quiero racks" }, "racks");
     expect(parts.some((p) => p.match && p.text === "racks")).toBe(true);
+  });
+});
+
+describe("messageSearchFilters", () => {
+  it("quotes what the user types so it can't change the filter", () => {
+    expect(messageSearchFilters('x",id')).toEqual([
+      'content_text.imatch."x\\",[iíìïî]d",transcript.imatch."x\\",[iíìïî]d"',
+    ]);
   });
 });
