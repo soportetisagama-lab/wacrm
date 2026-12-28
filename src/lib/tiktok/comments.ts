@@ -225,6 +225,7 @@ export async function sweepTikTokComments(db: SupabaseClient, config: SocialConf
           .eq('channel', 'tiktok')
           .eq('comment_id', comment.commentId)
           .is('category', null)
+          .is('reviewed_at', null)
       }
       await reviewComment(db, config, comment, words)
       reviewed += 1
