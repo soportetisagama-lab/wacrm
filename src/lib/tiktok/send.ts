@@ -70,15 +70,17 @@ export async function tiktokAccessToken(config: SocialConfigRow): Promise<string
     console.error('[tiktok] token refresh failed:', err instanceof Error ? err.message : err)
     throw new TikTokNotConfiguredError('TikTok no renovó el token. Vuelve a conectar la cuenta en Configuración.')
   }
+  const renewed = {
+    access_token: encrypt(tokens.accessToken),
+    refresh_token: tokens.refreshToken ? encrypt(tokens.refreshToken) : config.refresh_token,
+    token_expires_at: tokens.expiresAt?.toISOString() ?? null,
+    refresh_token_expires_at: tokens.refreshExpiresAt?.toISOString() ?? config.refresh_token_expires_at ?? null,
+  }
+  // Callers use the same row several times: only the first one renews.
+  Object.assign(config, renewed)
   const { error } = await supabaseAdmin()
     .from('social_channel_configs')
-    .update({
-      access_token: encrypt(tokens.accessToken),
-      refresh_token: tokens.refreshToken ? encrypt(tokens.refreshToken) : config.refresh_token,
-      token_expires_at: tokens.expiresAt?.toISOString() ?? null,
-      refresh_token_expires_at: tokens.refreshExpiresAt?.toISOString() ?? config.refresh_token_expires_at ?? null,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...renewed, updated_at: new Date().toISOString() })
     .eq('id', config.id)
   if (error) console.error('[tiktok] saving the refreshed token failed:', error.message)
   return tokens.accessToken

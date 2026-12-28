@@ -108,6 +108,9 @@ async function claim(
     commenter_name: comment.commenterName,
     comment_text: comment.text,
     mode,
+    // TikTok's sweep brings comments that are days old: "Redes" sorts and
+    // cuts its list by this date.
+    ...(comment.channel === 'tiktok' ? { created_at: new Date(comment.timestamp).toISOString() } : {}),
   })
   if (!error) return { ok: true, alreadyHidden: false }
   if (!isUniqueViolation(error)) {
