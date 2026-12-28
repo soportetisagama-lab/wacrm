@@ -23,7 +23,7 @@ const PERU_UTC_OFFSET_HOURS = -5;
 const HOURS = {
   monToThu: { start: 8 * 60, end: 17 * 60 }, // Mon-Thu 8:00am-5:00pm
   friday: { start: 8 * 60, end: 17 * 60 + 30 }, // Fri 8:00am-5:30pm
-  saturday: { start: 8 * 60 + 30, end: 12 * 60 + 30 }, // Sat 8:30am-12:30pm
+  saturday: { start: 8 * 60, end: 12 * 60 + 30 }, // Sat 8:00am-12:30pm
 };
 
 /** Attention window for a Peru-local weekday (0=Sun..6=Sat), or null when closed. */
@@ -46,7 +46,7 @@ function peruClock(now: Date): { day: number; minutesOfDay: number } {
 /**
  * True when `now` (any instant, defaults to the current time) falls
  * within business hours: Mon-Thu 8:00am-5:00pm, Fri 8:00am-5:30pm,
- * Sat 8:30am-12:30pm, closed Sundays. The end time is exclusive
+ * Sat 8:00am-12:30pm, closed Sundays. The end time is exclusive
  * (17:00 itself is already closed), matching how the range reads to
  * a human ("until 5pm").
  */
@@ -77,7 +77,7 @@ function formatTime(minutesOfDay: number): string {
 /**
  * When the business next opens, as a phrase that reads naturally
  * mid-sentence: "hoy a las 8:00 am", "mañana a las 8:00 am",
- * "mañana sábado a las 8:30 am", "el lunes a las 8:00 am". Always the
+ * "mañana sábado a las 8:00 am", "el lunes a las 8:00 am". Always the
  * next opening strictly after `now` — only meaningful while closed,
  * which is the only time the after-hours texts are sent.
  */
