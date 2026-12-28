@@ -110,10 +110,13 @@ export function MessageSearchResults({
         </div>
       ) : current.failed ? (
         <p className="px-1 py-4 text-center text-xs text-muted-foreground">{t("messageSearchFailed")}</p>
-      ) : rows.length === 0 ? (
-        <p className="px-1 py-4 text-center text-xs text-muted-foreground">{t("noMessagesFound")}</p>
       ) : (
+        // The list's filters apply to the newest matches only, so the limit
+        // notice also shows when none of those is left.
         <>
+          {rows.length === 0 && (
+            <p className="px-1 py-4 text-center text-xs text-muted-foreground">{t("noMessagesFound")}</p>
+          )}
           {rows.map(({ hit, conversation, parts }) => (
             <button
               key={hit.id}
