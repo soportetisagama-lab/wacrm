@@ -192,6 +192,16 @@ describe('webhook', () => {
     await processTikTokCommentUpdate(h.db, update('set_to_public'))
     expect(h.tables.social_comment_moderation[0].hidden).toBe(false)
   })
+  it('reviews a recent comment TikTok held back first, not an old one shown by hand', async () => {
+    ai('insulto')
+    const h = setup()
+    comments = [raw({ create_time: String(Math.floor(Date.now() / 1000) - 5 * 86_400) })]
+    await processTikTokCommentUpdate(h.db, update('set_to_public'))
+    expect(h.tables.social_comment_moderation).toHaveLength(0)
+    comments = [raw()]
+    await processTikTokCommentUpdate(h.db, update('set_to_public'))
+    expect(h.tables.social_comment_moderation[0]).toMatchObject({ hidden: true })
+  })
   it('alerts when TikTok refuses to hide', async () => {
     ai('insulto')
     hideAnswer = { code: 40001, message: 'no permission' }
@@ -203,6 +213,26 @@ describe('webhook', () => {
 })
 
 describe('sweep', () => {
+  it("keeps each comment's own date, so Redes sorts them right", async () => {
+    ai('elogio')
+    const at = Math.floor(Date.now() / 1000) - 5 * 86_400
+    comments = [raw({ create_time: String(at) })]
+    const h = setup()
+    await sweepTikTokComments(h.db, config)
+    expect(h.tables.social_comment_moderation[0].created_at).toBe(new Date(at * 1000).toISOString())
+  })
+  it('reviews again what the AI could not, but not what a person already touched', async () => {
+    ai('insulto')
+    const create_time = String(Math.floor(Date.now() / 1000) - 3600)
+    comments = [raw({ create_time }), raw({ comment_id: '2', create_time })]
+    const row = { account_id: 'acct-1', channel: 'tiktok', category: null, hidden: false }
+    const h = setup({}, [
+      { ...row, comment_id: CID, reviewed_at: null },
+      { ...row, comment_id: '2', reviewed_at: '2026-12-28T15:00:00Z' },
+    ])
+    expect(await sweepTikTokComments(h.db, config)).toBe(1)
+    expect(sent('/comment/hide/').map((c) => c.body?.comment_id)).toEqual([CID])
+  })
   it('takes only what is new and recent; old ones are hidden without an alert', async () => {
     ai('reclamo')
     const daysAgo = (d: number) => String(Math.floor(Date.now() / 1000) - d * 86_400)

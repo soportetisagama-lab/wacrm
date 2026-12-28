@@ -154,7 +154,7 @@ async function tiktokFetch<T>(
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       throw new TikTokApiError(`TikTok no respondió en ${TIKTOK_TIMEOUT_MS / 1000} s`, null)
     }
-    throw err
+    throw new TikTokApiError(`Se cortó la conexión con TikTok: ${err instanceof Error ? err.message : err}`, null)
   }
   let json: TikTokEnvelope<T> | null = null
   try {
