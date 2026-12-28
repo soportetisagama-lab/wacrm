@@ -19,6 +19,8 @@ interface TikTokRow {
   // Migration 087 (absent until it runs).
   token_expires_at?: string | null
   refresh_token_expires_at?: string | null
+  // Migration 108.
+  hide_bad_comments?: boolean
 }
 
 export async function GET() {
@@ -31,10 +33,10 @@ export async function GET() {
       .eq('channel', 'tiktok')
       .maybeSingle()
     const row = (data ?? null) as TikTokRow | null
-    // Probe for 087 without touching anything: its column must be selectable.
+    // Probe for 087 and 108 without touching anything: their columns must be selectable.
     const { error: probeError } = await ctx.supabase
       .from('social_channel_configs')
-      .select('refresh_token_expires_at')
+      .select('refresh_token_expires_at, hide_bad_comments')
       .limit(0)
     return NextResponse.json({
       connection: row
@@ -44,6 +46,7 @@ export async function GET() {
             username: row.username,
             enabled: row.enabled,
             show_to_agents: row.show_to_agents,
+            hide_bad_comments: row.hide_bad_comments ?? false,
             refresh_expires_at: row.refresh_token_expires_at ?? null,
             updated_at: row.updated_at,
           }
@@ -58,17 +61,19 @@ export async function GET() {
   }
 }
 
-/** Body: { enabled?: boolean, show_to_agents?: boolean }. */
+/** Body: { enabled?: boolean, show_to_agents?: boolean, hide_bad_comments?: boolean }. */
 export async function PATCH(request: Request) {
   try {
     const ctx = await requireRole('admin')
     const body = (await request.json().catch(() => null)) as {
       enabled?: unknown
       show_to_agents?: unknown
+      hide_bad_comments?: unknown
     } | null
     const patch: Record<string, unknown> = {}
     if (typeof body?.enabled === 'boolean') patch.enabled = body.enabled
     if (typeof body?.show_to_agents === 'boolean') patch.show_to_agents = body.show_to_agents
+    if (typeof body?.hide_bad_comments === 'boolean') patch.hide_bad_comments = body.hide_bad_comments
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ error: 'Solicitud inválida.' }, { status: 400 })
     }

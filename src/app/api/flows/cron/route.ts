@@ -27,6 +27,7 @@ import { runAperturaCierreSiToca } from '@/lib/xlr8/apertura-cierre'
 import { plantillaAntesDeDerivar, runReaperturaSiToca } from '@/lib/derivacion-reapertura'
 import { runNavidadSiToca } from '@/lib/navidad/envio'
 import { navidadEnCurso } from '@/lib/navidad/estado'
+import { runTikTokCommentSweepIfDue } from '@/lib/tiktok/comments'
 import { asesorReal } from '@/lib/conversations/perfil-sin-numero'
 import { runLlamadasSiToca } from '@/lib/finde-llamada/llamadas'
 
@@ -125,6 +126,10 @@ async function runFlowsCron(): Promise<Response> {
   // Meta Conversions API (lib/meta-capi): retries, tags put by hand and
   // xlr8 sales. Off unless META_CAPI_ENABLED=true; every 5 min; never throws.
   void runMetaCapiSweepIfDue(admin)
+
+  // TikTok comments the webhook didn't bring (lib/tiktok/comments): every
+  // 10 min, only with TikTok connected; never throws.
+  void runTikTokCommentSweepIfDue(admin)
 
   // Per-customer AI memory (lib/ai/learning/memory.ts): every 10 min,
   // fire-and-forget like the xlr8 sync. Never throws.

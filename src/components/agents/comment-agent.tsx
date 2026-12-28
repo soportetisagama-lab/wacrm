@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/dashboard/skeleton';
+import { CHANNEL_LABEL, type SocialChannel } from '@/lib/channels/types';
 import { cn } from '@/lib/utils';
 import { commentOutcome } from './comment-outcome';
 
@@ -29,7 +30,7 @@ type Category =
   | 'otro';
 
 interface Item {
-  channel: 'instagram' | 'messenger';
+  channel: SocialChannel;
   comment_id: string;
   commenter_name: string | null;
   comment_text: string | null;
@@ -239,7 +240,7 @@ export function CommentAgent() {
                         <span className="font-medium text-foreground">
                           {item.commenter_name ?? t('noName')}
                         </span>
-                        <span>{item.channel === 'instagram' ? 'Instagram' : 'Facebook'}</span>
+                        <span>{CHANNEL_LABEL[item.channel]}</span>
                         <span>{format(parseISO(item.created_at), 'dd/MM HH:mm')}</span>
                         <Badge variant={item.category === 'reclamo' ? 'destructive' : 'secondary'}>
                           {label}
