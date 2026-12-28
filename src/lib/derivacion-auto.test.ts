@@ -8,6 +8,8 @@ import {
   dentroDeHorario,
   procesarColaDerivacion,
   barrerSinCola,
+  recuperarCortadas,
+  CORTADA_TRAS_MS,
   NOTA_EN_COLA,
   NOTA_EN_ESPERA,
   NOTA_EN_TURNO,
@@ -1716,5 +1718,52 @@ describe('Facebook (Messenger) e Instagram', () => {
     expect(body).not.toHaveProperty('canal_social')
     expect(body).not.toHaveProperty('resumen')
     expect(body.codigo_anuncio).toBe('120210000000001')
+  })
+})
+
+describe('intento cortado (el servidor se reinicia al derivar)', () => {
+  it('reclama con su turno y cierra el intento, también si el PHP falla', async () => {
+    const respuestas = [
+      okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'Luis' }),
+      okFetch({ ok: false, motivo: 'sin_asesor' }),
+      vi.fn(async () => {
+        throw new Error('red')
+      }),
+    ]
+    for (const fetchFn of respuestas) {
+      const finalizarReclamo = vi.fn(async () => undefined)
+      const store = makeStore({ finalizarReclamo })
+      const at = lima('2026-11-02T09:00')
+      await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO }, { desdeCola: { at } })
+      expect(store.claim).toHaveBeenCalledWith('conv-1', at)
+      expect(finalizarReclamo).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('no cierra el intento de otro proceso', async () => {
+    const finalizarReclamo = vi.fn(async () => undefined)
+    const store = makeStore({ claim: vi.fn(async () => false), finalizarReclamo })
+    expect(await derivarAuto('conv-1', { store, env: ENV, fetchFn: okFetch({}), now: DENTRO })).toBe('ya_derivada')
+    expect(finalizarReclamo).not.toHaveBeenCalled()
+  })
+
+  it('la cola marca al sacar y cierra también los descartados', async () => {
+    const finalizarReclamo = vi.fn(async () => undefined)
+    const store = makeStore({ finalizarReclamo })
+    await store.enqueue('conv-1', DENTRO, 'otro-asesor')
+    await procesarColaDerivacion({ store, env: ENV, fetchFn: okFetch({}), now: DENTRO })
+    expect(store.dequeue).toHaveBeenCalledWith('conv-1', DENTRO)
+    expect(store.claim).not.toHaveBeenCalled()
+    expect(finalizarReclamo).toHaveBeenCalledTimes(1)
+  })
+
+  it('devuelve a la cola solo los cortados hace más de 5 minutos', async () => {
+    const chat = { id: 'conv-1', turno: DENTRO, actualizadoAt: DENTRO.toISOString(), agente: null }
+    const listCortadas = vi.fn(async () => [chat, { ...chat, id: 'conv-2' }])
+    const recuperarCortada = vi.fn(async (c: { id: string }) => c.id === 'conv-1')
+    const store = makeStore({ listCortadas, recuperarCortada })
+    expect(await recuperarCortadas(store, DENTRO)).toBe(1)
+    expect(listCortadas).toHaveBeenCalledWith(expect.any(Date), new Date(DENTRO.getTime() - CORTADA_TRAS_MS), 100)
+    expect(recuperarCortada).toHaveBeenCalledWith(chat)
   })
 })

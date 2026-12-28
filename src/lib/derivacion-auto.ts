@@ -454,12 +454,37 @@ export interface ColaItem {
   at: Date
 }
 
+/** Chat reclamado cuyo intento se cortó (p. ej. el servidor se reinició al actualizarse). */
+export interface ChatCortado {
+  id: string
+  /** Su turno en la cola. */
+  turno: Date
+  /** `updated_at` tal como está guardado: si cambió, no se toca. */
+  actualizadoAt: string
+  agente: string | null
+}
+
 /** Acceso a datos que usa la derivación (inyectable en los tests). */
 export interface DerivacionStore {
   loadConversation(id: string): Promise<ConversacionDerivacion | null>
   loadContact(id: string): Promise<ContactoDerivacion | null>
   /** Marca la conversación como derivada; false si ya lo estaba (o falla). */
-  claim(conversationId: string): Promise<boolean>
+  claim(conversationId: string, turno?: Date): Promise<boolean>
+  /**
+   * El intento terminó (con cualquier resultado): quita la marca "en curso"
+   * que puso `claim` con su turno. Si el servidor se corta a mitad, la marca
+   * queda y el barrido devuelve el chat a la cola (migración 110).
+   */
+  finalizarReclamo?(conversationId: string): Promise<void>
+  /** Pone la marca "en curso" sin reclamar (alerta de un reclamo). */
+  marcarEnCurso?(conversationId: string, turno: Date): Promise<void>
+  /**
+   * Con la marca "en curso" y sin cambios entre `desde` y `hasta`: su
+   * intento no terminó. Sin asesor nuevo, o reclamos (alerta pendiente).
+   */
+  listCortadas?(desde: Date, hasta: Date, limit: number): Promise<ChatCortado[]>
+  /** Devuelve a la cola un chat cortado, con su turno; false si ya cambió. */
+  recuperarCortada?(chat: ChatCortado): Promise<boolean>
   /** ID del anuncio de Meta (click-to-WhatsApp) de la conversación, o ''. */
   loadAdId(conversationId: string): Promise<string>
   /** Texto del primer mensaje del cliente en la conversación, o ''. Sin implementar = ''. */
@@ -551,9 +576,10 @@ export interface DerivacionStore {
   listSinCola?(desde: Date, limit: number, quietoDesde?: Date): Promise<ColaItem[]>
   /**
    * Saca de la cola y devuelve el asesor que tenía al encolar; null si
-   * otro proceso ya la sacó (idempotencia).
+   * otro proceso ya la sacó (idempotencia). Con `turno` pone la marca "en
+   * curso" a la vez.
    */
-  dequeue(conversationId: string): Promise<{ agente: string | null } | null>
+  dequeue(conversationId: string, turno?: Date): Promise<{ agente: string | null } | null>
 }
 
 export type DerivacionResultado =
@@ -871,7 +897,7 @@ export async function derivarAuto(
 
     // Reclamada ANTES de llamar: una sola llamada por conversación,
     // aunque el PHP falle o dos traspasos coincidan.
-    if (!(await store.claim(conversationId))) return 'ya_derivada'
+    if (!(await store.claim(conversationId, opciones.desdeCola?.at ?? now))) return 'ya_derivada'
     reclamada = true
 
     // Facebook/Instagram: sin código de anuncio ni origen Google (el PHP
@@ -1090,7 +1116,14 @@ export async function derivarAuto(
       )
     }
     return 'error_php'
+    } finally {
+    if (reclamada || opciones.desdeCola) await store.finalizarReclamo?.(conversationId).catch(() => undefined)
   }
+}
+
+/** True si el error es por una columna que aún no existe (migración sin aplicar). */
+function faltaColumna(error: { code?: string } | null): boolean {
+  return error?.code === '42703' || error?.code === 'PGRST204'
 }
 
 /** Store real sobre Supabase (cliente service role). */
@@ -1117,16 +1150,101 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
       if (error) throw new Error(`contacto: ${error.message}`)
       return (data as ContactoDerivacion | null) ?? null
     },
-    async claim(conversationId) {
-      const { data, error } = await db
-        .from('conversations')
-        .update({ derivado_auto_at: new Date().toISOString() })
-        .eq('id', conversationId)
-        .is('derivado_auto_at', null)
-        .select('id')
+    async claim(conversationId, turno) {
+      const marcar = (cambios: Record<string, string>) =>
+        db
+          .from('conversations')
+          .update({ derivado_auto_at: new Date().toISOString(), ...cambios })
+          .eq('id', conversationId)
+          .is('derivado_auto_at', null)
+          .select('id')
+      let { data, error } = await marcar(turno ? { derivacion_en_curso_at: turno.toISOString() } : {})
+      // Sin la migración 110 no existe la marca "en curso": reclama como antes.
+      if (faltaColumna(error)) ({ data, error } = await marcar({}))
       if (error) {
         // Sin la migración 088 la columna no existe: no deriva.
         console.error(LOG, 'no se pudo marcar la conversación:', error.message)
+        return false
+      }
+      return (data ?? []).length > 0
+    },
+    async finalizarReclamo(conversationId) {
+      const { error } = await db
+        .from('conversations')
+        .update({ derivacion_en_curso_at: null })
+        .eq('id', conversationId)
+        .not('derivacion_en_curso_at', 'is', null)
+      if (error && !faltaColumna(error)) {
+        console.error(LOG, 'no se pudo cerrar el intento:', error.message, { conversationId })
+      }
+    },
+    async marcarEnCurso(conversationId, turno) {
+      const { error } = await db
+        .from('conversations')
+        .update({ derivacion_en_curso_at: turno.toISOString() })
+        .eq('id', conversationId)
+      if (error && !faltaColumna(error)) {
+        console.error(LOG, 'no se pudo marcar en curso:', error.message, { conversationId })
+      }
+    },
+    async listCortadas(desde, hasta, limit) {
+      const { data, error } = await db
+        .from('conversations')
+        .select('id, updated_at, derivacion_en_curso_at, assigned_agent_id, derivacion_pendiente_agente, derivacion_clasificacion')
+        .not('derivacion_en_curso_at', 'is', null)
+        .gte('updated_at', desde.toISOString())
+        .lte('updated_at', hasta.toISOString())
+        .is('derivacion_pendiente_at', null)
+        .in('status', [...ESTADOS_DERIVABLES])
+        .order('updated_at', { ascending: true })
+        .limit(limit)
+      if (error) {
+        if (!faltaColumna(error)) console.error(LOG, 'cortadas: no se pudo leer:', error.message)
+        return []
+      }
+      return (
+        (data ?? []) as {
+          id: string
+          updated_at: string
+          derivacion_en_curso_at: string
+          assigned_agent_id: string | null
+          derivacion_pendiente_agente: string | null
+          derivacion_clasificacion: unknown
+        }[]
+      )
+        // Con un asesor distinto al que tenía en la cola: ya lo tomó alguien.
+        // Un reclamo se avisa a la ATC aunque el chat ya tenga asesor.
+        .filter(
+          (f) =>
+            !f.assigned_agent_id ||
+            f.assigned_agent_id === f.derivacion_pendiente_agente ||
+            esReclamoGuardado(f.derivacion_clasificacion),
+        )
+        .map((f) => ({
+          id: f.id,
+          turno: new Date(f.derivacion_en_curso_at),
+          actualizadoAt: f.updated_at,
+          agente: f.assigned_agent_id,
+        }))
+    },
+    async recuperarCortada({ id, turno, actualizadoAt, agente }) {
+      const base = db
+        .from('conversations')
+        .update({
+          derivado_auto_at: null,
+          derivacion_en_curso_at: null,
+          derivacion_pendiente_at: turno.toISOString(),
+          derivacion_pendiente_agente: agente,
+        })
+        .eq('id', id)
+        .eq('updated_at', actualizadoAt)
+        .not('derivacion_en_curso_at', 'is', null)
+        .is('derivacion_pendiente_at', null)
+      const { data, error } = await (
+        agente ? base.eq('assigned_agent_id', agente) : base.is('assigned_agent_id', null)
+      ).select('id')
+      if (error) {
+        console.error(LOG, 'cortadas: no se pudo volver a la cola:', error.message, { conversationId: id })
         return false
       }
       return (data ?? []).length > 0
@@ -1404,15 +1522,19 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
         at: new Date(r.derivacion_pendiente_at),
       }))
     },
-    async dequeue(conversationId) {
-      const { data, error } = await db
-        .from('conversations')
-        // derivacion_pendiente_agente no se borra: RETURNING devuelve el
-        // asesor que tenía al encolar (se sobrescribe al volver a encolar).
-        .update({ derivacion_pendiente_at: null })
-        .eq('id', conversationId)
-        .not('derivacion_pendiente_at', 'is', null)
-        .select('derivacion_pendiente_agente')
+    async dequeue(conversationId, turno) {
+      const sacar = (cambios: Record<string, string>) =>
+        db
+          .from('conversations')
+          // derivacion_pendiente_agente no se borra: RETURNING devuelve el
+          // asesor que tenía al encolar (se sobrescribe al volver a encolar).
+          .update({ derivacion_pendiente_at: null, ...cambios })
+          .eq('id', conversationId)
+          .not('derivacion_pendiente_at', 'is', null)
+          .select('derivacion_pendiente_agente')
+      let { data, error } = await sacar(turno ? { derivacion_en_curso_at: turno.toISOString() } : {})
+      // Sin la migración 110 no existe la marca "en curso".
+      if (faltaColumna(error)) ({ data, error } = await sacar({}))
       if (error) {
         console.error(LOG, 'no se pudo sacar de la cola:', error.message, { conversationId })
         return null
@@ -1458,7 +1580,7 @@ export async function procesarColaDerivacion(deps: DerivacionDeps & { limite?: n
     }
     for (const { id, at } of items) {
       try {
-        const sacada = await store.dequeue(id)
+        const sacada = await store.dequeue(id, at)
         if (!sacada) continue
         const conv = await store.loadConversation(id)
         // El traspaso puede haberla asignado ya (handoffAgentId / assignTo):
@@ -1466,6 +1588,7 @@ export async function procesarColaDerivacion(deps: DerivacionDeps & { limite?: n
         const asesorCambio = (conv?.assigned_agent_id ?? null) !== sacada.agente
         if (!conv || asesorCambio || !ESTADOS_DERIVABLES.includes(conv.status ?? '')) {
           res.descartadas++
+          await store.finalizarReclamo?.(id).catch(() => undefined)
           continue
         }
         if (deps.antesDeDerivar) await deps.antesDeDerivar(id).catch(() => undefined)
@@ -1538,6 +1661,35 @@ export async function barrerSinCola(store: DerivacionStore, now: Date): Promise<
   return n
 }
 
+/** Un intento sin terminar y sin cambios en este tiempo se cortó (una derivación normal tarda segundos). */
+export const CORTADA_TRAS_MS = 5 * 60_000
+const CORTADA_VENTANA_MS = 48 * 60 * 60_000
+
+/**
+ * Chats sacados de la cola o reclamados cuyo intento se cortó a mitad (el servidor se reinició
+ * al actualizarse): vuelven a la cola con su turno. Si el PHP alcanzó a
+ * crear el lead, en el reintento reconoce el celular y no crea otro.
+ * Devuelve cuántos recuperó. Nunca lanza.
+ */
+export async function recuperarCortadas(store: DerivacionStore, now: Date): Promise<number> {
+  if (!store.listCortadas || !store.recuperarCortada) return 0
+  let n = 0
+  try {
+    const chats = await store.listCortadas(
+      new Date(now.getTime() - CORTADA_VENTANA_MS),
+      new Date(now.getTime() - CORTADA_TRAS_MS),
+      100,
+    )
+    for (const chat of chats) {
+      if (await store.recuperarCortada(chat).catch(() => false)) n++
+    }
+    if (n) console.log(LOG, `cortadas: ${n} chat(s) vuelven a la cola`)
+  } catch (err) {
+    console.error(LOG, 'cortadas:', err instanceof Error ? err.message : err)
+  }
+  return n
+}
+
 /**
  * Enganche del cron de flujos (cada minuto): procesa la cola si hay
  * variables, es horario y no hay otra pasada en curso. Nunca lanza.
@@ -1551,6 +1703,7 @@ export async function runColaDerivacionSiToca(
   colaEnCurso = true
   try {
     const store = supabaseDerivacionStore(db)
+    await recuperarCortadas(store, now)
     if (now.getTime() - ultimoBarrido >= BARRIDO_CADA_MS) {
       ultimoBarrido = now.getTime()
       await barrerSinCola(store, now)
@@ -1748,16 +1901,20 @@ export async function alertarReclamoAtc(
   const linea = envListo(env) ? lineaDe(env) : null
   if (!envListo(env) || !linea) return 'no_aplica'
   const store = deps.store ?? supabaseDerivacionStore(db)
+  let marcada = false
   try {
     const conv = await store.loadConversation(conversationId)
     if (!conv || !canalDerivable(conv.channel)) return 'no_aplica'
     const contact = await store.loadContact(conv.contact_id)
     const celular = celularDerivacion(telefonoDerivacion(conv.channel, contact))
     if (!celular) return 'no_aplica'
+    const now = deps.now ?? new Date()
+    // Si el servidor se corta antes de avisar, el barrido lo reintenta.
+    await store.marcarEnCurso?.(conversationId, now)
+    marcada = true
     await store.dequeue(conversationId)
     await store.claim(conversationId)
     const canalSocial = canalSocialPhp(conv.channel)
-    const now = deps.now ?? new Date()
     let motivo: unknown = null
     try {
       const res = await llamarPhpDerivar(env.url, env.secret, deps.fetchFn ?? fetch, {
@@ -1792,6 +1949,8 @@ export async function alertarReclamoAtc(
   } catch (err) {
     console.error(LOG, 'reclamo:', err instanceof Error ? err.message : err, { conversationId })
     return 'error_php'
+  } finally {
+    if (marcada) await store.finalizarReclamo?.(conversationId).catch(() => undefined)
   }
 }
 
