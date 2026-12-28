@@ -66,6 +66,8 @@ export function ComplaintRegister({
   const [status, setStatus] = useState<'all' | ComplaintStatus>('all');
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** The complaint as it was when the form was opened. */
+  const [before, setBefore] = useState<Complaint | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -85,14 +87,23 @@ export function ComplaintRegister({
     void load();
   }, [load, refreshKey]);
 
-  async function save(id: string) {
+  async function save(c: Complaint) {
     if (!draft) return;
+    const { id } = c;
+    // Only what changed: somebody else may be editing the same complaint.
+    const changes = Object.fromEntries(
+      Object.entries(draft).filter(([k, v]) => v !== (c[k as keyof Draft] ?? '')),
+    );
+    if (Object.keys(changes).length === 0) {
+      setEditing(null);
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch('/api/social/complaints', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, ...draft }),
+        body: JSON.stringify({ id, ...changes }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json) {
@@ -240,6 +251,7 @@ export function ComplaintRegister({
                         aria-expanded={editing === c.id}
                         onClick={() => {
                           setEditing(editing === c.id ? null : c.id);
+                          setBefore(c);
                           setDraft({
                             status: c.status,
                             customer_name: c.customer_name ?? '',
@@ -257,7 +269,7 @@ export function ComplaintRegister({
                         className="border-border mt-3 space-y-3 rounded-lg border p-3"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          void save(c.id);
+                          if (before) void save(before);
                         }}
                       >
                         <div
