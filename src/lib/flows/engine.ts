@@ -73,6 +73,7 @@ import {
   socialPhoneNote,
   type HeldHandoffOptions,
 } from "@/lib/ai/awaiting-phone";
+import { atenderReclamoVigente } from "@/lib/ai/reclamo";
 import {
   lastBusinessMessageIs,
   runDebounced,
@@ -2584,6 +2585,17 @@ async function transcribeCollectAiAudio(
  * then says which messages are still unanswered, and when there are
  * none the turn does nothing).
  */
+/** El chat pasó a reclamo mientras esperaba esta ventana (lib/ai/reclamo.ts). */
+async function atendidoComoReclamo(db: AdminClient, run: FlowRunRow): Promise<boolean> {
+  if (!run.conversation_id || !run.contact_id) return false;
+  return atenderReclamoVigente(db, {
+    accountId: run.account_id,
+    userId: run.user_id,
+    conversationId: run.conversation_id,
+    contactId: run.contact_id,
+  });
+}
+
 async function collectAiTurnForBurst(
   db: AdminClient,
   run: FlowRunRow,
@@ -2592,6 +2604,7 @@ async function collectAiTurnForBurst(
   own: { text: string; hasUsableContent: boolean; isImageMessage: boolean } | null,
   scope: BurstScope = {},
 ): Promise<"advanced" | "handed_off" | "completed"> {
+  if (await atendidoComoReclamo(db, run)) return "handed_off";
   let usable = Boolean(own?.hasUsableContent);
   if (!usable) {
     const burst = run.conversation_id
@@ -2663,6 +2676,8 @@ async function handleCollectAiInboundDebounced(
       outcome = await collectAiTurnForBurst(db, run, node, nodes, own);
       return;
     }
+    // Un reclamo se atiende aunque el flujo ya haya hecho su traspaso.
+    if (await atendidoComoReclamo(db, run)) return;
     // Rerun for messages that arrived meanwhile — the run may have
     // advanced or ended during the previous turn. A handoff means an
     // advisor takes over: the bot must not answer what came in after it.
