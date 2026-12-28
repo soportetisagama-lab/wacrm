@@ -36,6 +36,7 @@ import {
   canalSocialPhp,
   canalDerivable,
   telefonoDerivacion,
+  supabaseDerivacionStore,
   type DerivacionStore,
 } from './derivacion-auto'
 import type { Clasificacion, ClasificadorDerivacion, ResultadoPeru } from './derivacion-clasificar'
@@ -1735,7 +1736,7 @@ describe('intento cortado (el servidor se reinicia al derivar)', () => {
       const store = makeStore({ finalizarReclamo })
       const at = lima('2026-11-02T09:00')
       await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO }, { desdeCola: { at } })
-      expect(store.claim).toHaveBeenCalledWith('conv-1', at)
+      expect(store.claim).toHaveBeenCalledWith('conv-1', { turno: at, agente: null })
       expect(finalizarReclamo).toHaveBeenCalledTimes(1)
     }
   })
@@ -1765,5 +1766,131 @@ describe('intento cortado (el servidor se reinicia al derivar)', () => {
     expect(await recuperarCortadas(store, DENTRO)).toBe(1)
     expect(listCortadas).toHaveBeenCalledWith(expect.any(Date), new Date(DENTRO.getTime() - CORTADA_TRAS_MS), 100)
     expect(recuperarCortada).toHaveBeenCalledWith(chat)
+  })
+
+  it('si la base falla antes de reclamar, conserva la marca', async () => {
+    const finalizarReclamo = vi.fn(async () => undefined)
+    const store = makeStore({
+      finalizarReclamo,
+      loadContact: vi.fn(async () => {
+        throw new Error('base caída')
+      }),
+    })
+    await derivarAuto('conv-1', { store, env: ENV, fetchFn: okFetch({}), now: DENTRO }, { desdeCola: { at: DENTRO } })
+    expect(finalizarReclamo).not.toHaveBeenCalled()
+  })
+
+  // Store real sobre una tabla en memoria que aplica los filtros de verdad.
+  describe('store real', () => {
+    type Fila = Record<string, unknown>
+    function dbFalsa(fila: Fila, sinColumna = false) {
+      const from = () => {
+        const filtros: ((f: Fila) => boolean)[] = []
+        let cambios: Fila | null = null
+        let toca = false
+        const q: Record<string, unknown> = {}
+        const add = (fn: (f: Fila) => boolean, col?: string) => {
+          if (col === 'derivacion_en_curso_at') toca = true
+          filtros.push(fn)
+          return q
+        }
+        Object.assign(q, {
+          select: () => q,
+          order: () => q,
+          limit: () => q,
+          update: (c: Fila) => {
+            cambios = c
+            if ('derivacion_en_curso_at' in c) toca = true
+            return q
+          },
+          eq: (c: string, v: unknown) => add((f) => f[c] === v, c),
+          is: (c: string, v: unknown) => add((f) => (f[c] ?? null) === v, c),
+          not: (c: string, _op: string, v: unknown) => add((f) => (f[c] ?? null) !== v, c),
+          gte: (c: string, v: string) => add((f) => String(f[c]) >= v, c),
+          lte: (c: string, v: string) => add((f) => String(f[c]) <= v, c),
+          in: (c: string, v: unknown[]) => add((f) => v.includes(f[c]), c),
+          then: (ok: (r: unknown) => unknown) => {
+            if (sinColumna && toca) return Promise.resolve(ok({ data: null, error: { code: '42703', message: 'x' } }))
+            const pasa = filtros.every((fn) => fn(fila))
+            const antes = { ...fila }
+            if (pasa && cambios) Object.assign(fila, cambios)
+            return Promise.resolve(ok({ data: pasa ? [cambios ? { ...fila } : antes] : [], error: null }))
+          },
+        })
+        return q
+      }
+      return { from } as unknown as Parameters<typeof supabaseDerivacionStore>[0]
+    }
+    const fila = (over: Fila = {}): Fila => ({
+      id: 'conv-1',
+      status: 'pending',
+      updated_at: DENTRO.toISOString(),
+      derivado_auto_at: null,
+      derivacion_pendiente_at: null,
+      derivacion_pendiente_agente: null,
+      assigned_agent_id: null,
+      derivacion_clasificacion: null,
+      derivacion_en_curso_at: null,
+      ...over,
+    })
+    const LUEGO = new Date(DENTRO.getTime() + CORTADA_TRAS_MS + 1000)
+
+    it('recupera un chat reclamado en vivo mientras seguía en la cola', async () => {
+      const f = fila({ derivacion_pendiente_at: DENTRO.toISOString() })
+      const store = supabaseDerivacionStore(dbFalsa(f))
+      expect(await store.claim('conv-1', { turno: DENTRO, agente: null })).toBe(true)
+      expect(f.derivacion_pendiente_at).toBeNull()
+      expect(await recuperarCortadas(store, LUEGO)).toBe(1)
+      expect(f).toMatchObject({ derivado_auto_at: null, derivacion_en_curso_at: null })
+      expect(f.derivacion_pendiente_at).toBe(DENTRO.toISOString())
+    })
+
+    it('recupera un chat en vivo que ya tenía el asesor del traspaso', async () => {
+      const f = fila({ assigned_agent_id: 'traspaso', derivacion_pendiente_agente: 'viejo' })
+      const store = supabaseDerivacionStore(dbFalsa(f))
+      await store.claim('conv-1', { turno: DENTRO, agente: 'traspaso' })
+      expect(await recuperarCortadas(store, LUEGO)).toBe(1)
+      expect(f.derivacion_pendiente_agente).toBe('traspaso')
+    })
+
+    it('recupera un corte entre salir de la cola y reclamar', async () => {
+      const f = fila({ derivacion_pendiente_at: DENTRO.toISOString() })
+      const store = supabaseDerivacionStore(dbFalsa(f))
+      expect(await store.dequeue('conv-1', DENTRO)).toEqual({ agente: null })
+      expect(await recuperarCortadas(store, LUEGO)).toBe(1)
+    })
+
+    it('no toca los terminados, recientes, cerrados ni tomados por otro asesor', async () => {
+      const casos: [Fila, boolean, Date][] = [
+        [{}, true, LUEGO],
+        [{}, false, DENTRO],
+        [{ status: 'closed' }, false, LUEGO],
+        [{ assigned_agent_id: 'otro' }, false, LUEGO],
+      ]
+      for (const [cambio, termina, ahora] of casos) {
+        const f = fila()
+        const store = supabaseDerivacionStore(dbFalsa(f))
+        await store.claim('conv-1', { turno: DENTRO, agente: null })
+        Object.assign(f, cambio)
+        if (termina) await store.finalizarReclamo?.('conv-1')
+        expect(await recuperarCortadas(store, ahora)).toBe(0)
+        expect(f.derivado_auto_at).not.toBeNull()
+      }
+    })
+
+    it('un reclamo se reintenta aunque el chat ya tenga asesor', async () => {
+      const f = fila({ assigned_agent_id: 'asesor', derivacion_clasificacion: { tipo: 'atc', motivo: 'reclamo' } })
+      const store = supabaseDerivacionStore(dbFalsa(f))
+      await store.marcarEnCurso?.('conv-1', DENTRO)
+      expect(await recuperarCortadas(store, LUEGO)).toBe(1)
+    })
+
+    it('sin la migración 110 funciona como antes', async () => {
+      const f = fila({ derivacion_pendiente_at: DENTRO.toISOString() })
+      const store = supabaseDerivacionStore(dbFalsa(f, true))
+      expect(await store.dequeue('conv-1', DENTRO)).toEqual({ agente: null })
+      expect(await store.claim('conv-1', { turno: DENTRO, agente: null })).toBe(true)
+      expect(await recuperarCortadas(store, LUEGO)).toBe(0)
+    })
   })
 })
