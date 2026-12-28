@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Notification } from "@/types";
 import { showBrowserNotification } from "@/lib/notifications/browser-push";
+import { openInboxChat } from "@/lib/inbox/inbox-url";
 
 const UnreadNotificationsContext = createContext<number>(0);
 
@@ -75,7 +76,7 @@ export function UnreadNotificationsProvider({
                 tag: `notification-${row.id}`,
                 onClick: () => {
                   if (row.conversation_id) {
-                    router.push(`/inbox?c=${row.conversation_id}`);
+                    openInboxChat(router, row.conversation_id);
                   } else if (row.type === "comment_alert") {
                     router.push("/agents?tab=comments");
                   } else {
