@@ -214,6 +214,8 @@ export async function asignarDesdeAlertaAtc(
 /** Store real sobre Supabase (cliente service role). */
 export function supabaseAlertaAtcStore(db: SupabaseClient): AlertaAtcStore {
   const base = supabaseDerivacionStore(db)
+  // No todas las líneas tienen el modo prueba.
+  const { esPrueba } = base as { esPrueba?: (id: string) => Promise<boolean> }
   return {
     loadConversation: base.loadConversation,
     findAgentByXlr8: base.findAgentByXlr8,
@@ -262,7 +264,7 @@ export function supabaseAlertaAtcStore(db: SupabaseClient): AlertaAtcStore {
       if (errorChats) throw new Error(`chats: ${errorChats.message}`)
       const chats: ChatDelCliente[] = []
       for (const f of (data ?? []) as FilaChat[]) {
-        if (await base.esPrueba?.(f.id)) continue
+        if (await esPrueba?.(f.id)) continue
         chats.push({
           id: f.id,
           channel: f.channel ?? 'whatsapp',
