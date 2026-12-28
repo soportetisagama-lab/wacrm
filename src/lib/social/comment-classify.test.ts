@@ -88,3 +88,14 @@ describe('parseClassificationAnswer', () => {
     expect(parseClassificationAnswer(null)).toBeNull()
   })
 })
+
+describe('complaints are never written to in private', () => {
+  it('whether the AI is sure or not, with or without a listed word', () => {
+    for (const sure of [true, false]) {
+      for (const word of [null, 'estafa']) {
+        expect(decideComment({ category: 'reclamo', sure }, word).dm).toBe(false)
+      }
+    }
+    expect(decideComment({ category: 'reclamo', sure: false }, null)).toMatchObject({ hide: false, alert: 'dudoso' })
+  })
+})
