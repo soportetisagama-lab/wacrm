@@ -486,7 +486,7 @@ export interface DerivacionStore {
   loadConversation(id: string): Promise<ConversacionDerivacion | null>
   loadContact(id: string): Promise<ContactoDerivacion | null>
   /** Marca la conversación como derivada; false si ya lo estaba (o falla). */
-  claim(conversationId: string, turno?: Date): Promise<boolean>
+  claim(conversationId: string, intento?: { turno: Date; agente: string | null }): Promise<boolean>
   /**
    * El intento terminó (con cualquier resultado): quita la marca "en curso"
    * que puso `claim` con su turno. Si el servidor se corta a mitad, la marca
@@ -880,6 +880,7 @@ export async function derivarAuto(
   const now = deps.now ?? new Date()
   const fetchFn = deps.fetchFn ?? fetch
   let reclamada = false
+  let fallo = false
   let agente: string | null = null
   try {
     const conv = await store.loadConversation(conversationId)
@@ -927,7 +928,7 @@ export async function derivarAuto(
 
     // Reclamada ANTES de llamar: una sola llamada por conversación,
     // aunque el PHP falle o dos traspasos coincidan.
-    if (!(await store.claim(conversationId, opciones.desdeCola?.at ?? now))) return 'ya_derivada'
+    if (!(await store.claim(conversationId, { turno: opciones.desdeCola?.at ?? now, agente }))) return 'ya_derivada'
     reclamada = true
 
     // Facebook/Instagram: sin código de anuncio ni origen Google (el PHP
@@ -1139,6 +1140,7 @@ export async function derivarAuto(
     return 'sin_usuario'
   } catch (err) {
     console.error(LOG, err instanceof Error ? err.message : err, { conversationId })
+    fallo = true
     // Ya reclamada: no se queda fuera de la cola.
     if (reclamada) {
       return await reintentarTrasErrorPhp(store, conversationId, agente, now).catch(
@@ -1146,8 +1148,11 @@ export async function derivarAuto(
       )
     }
     return 'error_php'
-    } finally {
-    if (reclamada || opciones.desdeCola) await store.finalizarReclamo?.(conversationId).catch(() => undefined)
+  } finally {
+    // Un fallo antes de reclamar conserva la marca: el barrido lo recupera.
+    if (reclamada || (opciones.desdeCola && !fallo)) {
+      await store.finalizarReclamo?.(conversationId).catch(() => undefined)
+    }
   }
 }
 
@@ -1182,15 +1187,25 @@ export function supabaseDerivacionStore(db: SupabaseClient): DerivacionStore {
       if (error) throw new Error(`contacto: ${error.message}`)
       return (data as ContactoDerivacion | null) ?? null
     },
-    async claim(conversationId, turno) {
-      const marcar = (cambios: Record<string, string>) =>
+    async claim(conversationId, intento) {
+      const marcar = (cambios: Record<string, string | null>) =>
         db
           .from('conversations')
           .update({ derivado_auto_at: new Date().toISOString(), ...cambios })
           .eq('id', conversationId)
           .is('derivado_auto_at', null)
           .select('id')
-      let { data, error } = await marcar(turno ? { derivacion_en_curso_at: turno.toISOString() } : {})
+      // Sale de la cola y guarda el asesor que tiene: así el barrido la
+      // reconoce si el intento se corta (listCortadas).
+      let { data, error } = await marcar(
+        intento
+          ? {
+              derivacion_en_curso_at: intento.turno.toISOString(),
+              derivacion_pendiente_at: null,
+              derivacion_pendiente_agente: intento.agente,
+            }
+          : {},
+      )
       // Sin la migración 110 no existe la marca "en curso": reclama como antes.
       if (faltaColumna(error)) ({ data, error } = await marcar({}))
       if (error) {
@@ -1697,7 +1712,8 @@ export async function barrerSinCola(store: DerivacionStore, now: Date): Promise<
 
 /** Un intento sin terminar y sin cambios en este tiempo se cortó (una derivación normal tarda segundos). */
 export const CORTADA_TRAS_MS = 5 * 60_000
-const CORTADA_VENTANA_MS = 48 * 60 * 60_000
+/** Una semana: cubre los feriados largos, en que la cola no corre. */
+const CORTADA_VENTANA_MS = 7 * 24 * 60 * 60_000
 
 /**
  * Chats sacados de la cola o reclamados cuyo intento se cortó a mitad (el servidor se reinició
