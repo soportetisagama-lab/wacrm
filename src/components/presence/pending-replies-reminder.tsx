@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 import { useAuth } from "@/hooks/use-auth";
+import { openPendingReplies } from "@/lib/inbox/inbox-url";
 import { showBrowserNotification } from "@/lib/notifications/browser-push";
 import { REMINDER_EVERY_MS, pendingRepliesText } from "@/lib/notifications/pending-replies-text";
 
@@ -60,7 +61,7 @@ export function PendingRepliesReminder() {
         showBrowserNotification(title, {
           body,
           tag: "pending-replies",
-          onClick: () => router.push("/inbox"),
+          onClick: () => openPendingReplies(router),
         });
       } catch {
         // Network blip — the next interval tries again.

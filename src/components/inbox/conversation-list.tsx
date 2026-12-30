@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/context-menu";
 import { isEmbeddedApp } from "@/lib/mobile-app";
 import { useAuth } from "@/hooks/use-auth";
+import { usePendingReplyIds } from "@/hooks/use-pending-reply-ids";
 import { ConversationTagsDialog } from "./conversation-tags-dialog";
 import { MessageSearchResults } from "./message-search-results";
 import { HighlightedText } from "./highlighted-text";
@@ -86,6 +87,8 @@ interface ConversationListProps {
   fullReadToken?: number;
   /** Start with the agent filter on the open, unassigned conversations. */
   initialUnassignedOpen?: boolean;
+  /** Changes when the pending-replies reminder is opened: shows that filter. */
+  pendingFilterToken?: number;
 }
 
 // The list used to show a green/amber status dot (open/pending) next
@@ -114,7 +117,7 @@ function activityTime(conversation: Conversation): number {
   return conversation.last_message_at ? new Date(conversation.last_message_at).getTime() : 0;
 }
 
-type InboxFilter = "all" | "unread" | "stale";
+type InboxFilter = "all" | "pending" | "unread" | "stale";
 
 /**
  * Search matching for the phone field is digit-only so "123 456 789"
@@ -158,6 +161,7 @@ export function ConversationList({
   resyncToken = 0,
   fullReadToken = 0,
   initialUnassignedOpen = false,
+  pendingFilterToken = 0,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   const { user, isAgent, accountRole } = useAuth();
@@ -172,20 +176,32 @@ export function ConversationList({
     { label: t("channelMeta"), hint: t("channelMetaHint"), value: "meta" },
   ], [t]);
 
+  const [filter, setFilter] = useState<InboxFilter>("all");
+  const [appliedPendingToken, setAppliedPendingToken] = useState(0);
+  if (appliedPendingToken !== pendingFilterToken) {
+    setAppliedPendingToken(pendingFilterToken);
+    setFilter("pending");
+  }
+  const pendingIds = usePendingReplyIds(conversations, user?.id, resyncToken);
+  // Someone without assigned chats (a supervisor) has no use for it.
+  const showPendingFilter = isAgent || filter === "pending" || !!pendingIds?.size;
+
   const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
+    ...(showPendingFilter ? [{ label: t("filterPending"), value: "pending" as const }] : []),
     { label: t("filterUnread"), value: "unread" },
     { label: t("filterClosed"), value: "stale" },
-  ], [t]);
+  ], [t, showPendingFilter]);
 
   // Counts for the embedded filter chips — always computed from the
   // full, unfiltered list so a chip's number doesn't shift or disappear
   // depending on which OTHER chip happens to be active right now.
   const filterCounts: Record<InboxFilter, number> = useMemo(() => ({
     all: conversations.length,
+    pending: conversations.filter((c) => pendingIds?.has(c.id)).length,
     unread: conversations.filter((c) => c.unread_count > 0).length,
     stale: conversations.filter(isStale).length,
-  }), [conversations]);
+  }), [conversations, pendingIds]);
 
   // Only ever true inside the Android wrapper (see message-composer.tsx
   // for the same pattern) — gives the list a more phone-native, card-y
@@ -196,7 +212,6 @@ export function ConversationList({
   }, []);
 
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<InboxFilter>("all");
   const [loading, setLoading] = useState(true);
   // Contact-based filters (issue #272). Tags use OR logic (a conversation
   // matches if its contact carries any selected tag), consistent with
@@ -528,7 +543,9 @@ export function ConversationList({
       );
     }
 
-    if (filter === "unread") {
+    if (filter === "pending") {
+      result = result.filter((c) => pendingIds?.has(c.id));
+    } else if (filter === "unread") {
       result = result.filter((c) => c.unread_count > 0);
     } else if (filter === "stale") {
       result = result.filter(isStale);
@@ -553,7 +570,7 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, activeChannelFilter, filter, selectedTagIds, selectedCompany, selectedAgentId]);
+  }, [conversations, activeChannelFilter, filter, pendingIds, selectedTagIds, selectedCompany, selectedAgentId]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return inFilters;
@@ -1068,7 +1085,7 @@ export function ConversationList({
           embedded && "[&_[data-slot=scroll-area-viewport]]:overflow-x-hidden!"
         )}
       >
-        {loading ? (
+        {loading || (filter === "pending" && !pendingIds) ? (
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>

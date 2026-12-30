@@ -377,6 +377,7 @@
       "messageSearchLimit": "Showing the {max} most recent messages. Type more words to narrow it down.",
       "clearSearch": "Clear search",
       "filterAll": "All",
+      "filterPending": "To answer",
       "filterUnread": "Unread",
       "filterClosed": "Closed",
       "tags": "Tags",

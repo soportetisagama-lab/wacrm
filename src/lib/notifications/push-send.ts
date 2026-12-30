@@ -15,6 +15,8 @@ interface PushPayload {
   body: string;
   /** Route to open on tap, e.g. `/inbox?c=<conversationId>`. */
   data?: Record<string, string>;
+  /** Pushes with the same tag replace each other on the phone. */
+  tag?: string;
 }
 
 // The line's full-colour logo, shown on the right of each notification
@@ -60,6 +62,7 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
         notification: {
           channelId: "sagama_alerts",
           sound: "sagama",
+          ...(payload.tag ? { tag: payload.tag } : {}),
           ...(NOTIFICATION_IMAGE_URL ? { imageUrl: NOTIFICATION_IMAGE_URL } : {}),
         },
       },

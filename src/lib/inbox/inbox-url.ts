@@ -15,3 +15,12 @@ export function openInboxChat(router: { push: (href: string) => void }, conversa
   if (window.location.pathname === "/inbox") setInboxUrl(conversationId);
   else router.push(`/inbox?c=${conversationId}`);
 }
+
+/** The inbox with the "Por responder" filter on (what the reminder counts). */
+export const PENDING_REPLIES_URL = "/inbox?filtro=por-responder";
+
+/** Open that filter from anywhere in the app (an open chat is closed). */
+export function openPendingReplies(router: { push: (href: string) => void }): void {
+  if (window.location.pathname === "/inbox") window.history.replaceState(null, "", PENDING_REPLIES_URL);
+  else router.push(PENDING_REPLIES_URL);
+}
