@@ -21,7 +21,7 @@ export default function ProbarBotPage() {
         <PageHero
           icon={FlaskConical}
           title="Probar bot"
-          subtitle="🎄 Navidad: escribe como si fueras un cliente y mira los mensajes del 24 al 27 de diciembre. No se envía nada por WhatsApp."
+          subtitle="🎆 Año Nuevo: escribe como si fueras un cliente y mira los mensajes del 24 al 27 de diciembre. No se envía nada por WhatsApp."
         />
         <ProbarNavidad />
       </div>

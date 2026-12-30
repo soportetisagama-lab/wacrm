@@ -727,8 +727,8 @@ export async function runAutoReplyNow(
   try {
     const db = supabaseAdmin()
 
-    // Navidad (lib/navidad/envio.ts): del 24 al 28 contesta ella, aunque el
-    // chat tenga asesor: no hay nadie hasta el lunes. Se apaga con NAVIDAD_ENVIO=0.
+    // Año Nuevo (lib/navidad/envio.ts): del 31 al 4 contesta ella, aunque el
+    // chat tenga asesor: no hay nadie hasta el lunes. Se apaga con ANIO_NUEVO_ENVIO=0.
     if (await navidadAtiende(db, conversationId, contactId)) {
       await responderNavidad(
         db,

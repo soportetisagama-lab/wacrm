@@ -1,7 +1,7 @@
-import { MENSAJE_24, PASOS_NAVIDAD } from './secuencia'
+import { MENSAJE_31, PASOS_NAVIDAD } from './secuencia'
 
 // ============================================================
-// Instrucciones de la IA para los mensajes de Navidad. Se agregan al
+// Instrucciones de la IA para los mensajes de Año Nuevo. Se agregan al
 // prompt de la cuenta: mismo conocimiento y mismas reglas (nunca
 // precios) que el bot de WhatsApp.
 // ============================================================
@@ -18,16 +18,16 @@ export function contextoNavidad(
 ): string {
   const partes = [
     'Holiday period (overrides any conflicting instruction above):',
-    'No advisor is available from December 24 to 27, 2026. They are back on Monday, December 28, 2026, from 8:00 a.m. Never say an advisor will write or call before that date, and never say you are transferring the chat now. If the customer asks for an advisor, tell them one will attend them on Monday, December 28.',
-    'First respond to what the customer actually said, sent or asked, using only the business information you have. Be warm and brief (at most three short sentences), and include one or two Christmas emojis such as 🎄 🎁 🎅.',
+    'No advisor is available from December 31, 2026 to January 3, 2027. They are back on Monday, January 4, 2027, from 8:00 a.m. Never say an advisor will write or call before that date, and never say you are transferring the chat now. If the customer asks for an advisor, tell them one will attend them on Monday, January 4.',
+    'First respond to what the customer actually said, sent or asked, using only the business information you have. Be warm and brief (at most three short sentences), and include one or two New Year emojis such as 🎆 🎉 ✨.',
     'The goal is to keep the customer engaged. Never end the conversation.',
   ]
   if (paso === null) {
     partes.push(
-      'In this reply also thank them for writing and say that a specialized advisor ("un asesor especializado") will be available on Monday, December 28.',
+      'In this reply also thank them for writing and say that a specialized advisor ("un asesor especializado") will be available on Monday, January 4.',
       ubicacionConocida
         ? 'You already know whether they are in Lima or in a province: do not ask again.'
-        : `You do not know yet whether the customer is in Lima or in a province. If this message tells you (including by naming a city or district), acknowledge it, do not ask again, and add the marker ${LIMA} or ${PROVINCIA} at the very end. Otherwise make this your only question, at the end: "¿Estás en Lima o en provincia?". Buttons with "${MENSAJE_24.buttons.map((b) => b.title).join('" and "')}" are shown below your message automatically.`,
+        : `You do not know yet whether the customer is in Lima or in a province. If this message tells you (including by naming a city or district), acknowledge it, do not ask again, and add the marker ${LIMA} or ${PROVINCIA} at the very end. Otherwise make this your only question, at the end: "¿Estás en Lima o en provincia?". Buttons with "${MENSAJE_31.buttons.map((b) => b.title).join('" and "')}" are shown below your message automatically.`,
     )
   } else {
     const { body, buttons } = PASOS_NAVIDAD[paso].mensaje
