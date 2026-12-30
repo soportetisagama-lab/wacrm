@@ -11,6 +11,7 @@ import {
   armarTranscripcion,
   buildClasificarPrompt,
   clasificadorOpenAi,
+  verificadorPeruOpenAi,
   parseClasificacion,
   CLASIFICACION_LEAD,
   CLASIFICAR_TIMEOUT_MS,
@@ -228,5 +229,50 @@ describe('resumen del pedido (Facebook / Instagram)', () => {
     const r2 = await resumidorPedidoOpenAi(db)({ accountId: 'acc-1', conversationId: 'conv-1' })
     expect(r2).toContain('mesa de trabajo')
     expect(r2).not.toContain('974710551')
+  })
+})
+
+describe('verificadorPeruOpenAi', () => {
+  const AVISO = { sender_type: 'bot', content_text: 'Nuestra planta está en Lima - Perú.\n¿Dónde se encuentra usted?' }
+  // Caso real (30/12): número extranjero que nunca dijo dónde está.
+  const SIN_CONFIRMAR = [
+    { sender_type: 'customer', content_text: 'Quiero contactar con un Asesor especializado' },
+    { sender_type: 'customer', content_text: 'dónde están ubicados' },
+    { sender_type: 'bot', content_text: 'Visítanos en ATE - LIMA. Maps: https://maps.example/x?q=1' },
+  ]
+  const verificar = (rows: Parameters<typeof fakeDb>[0], data: unknown) => {
+    loadAiConfigMock.mockResolvedValue(CONFIG as never)
+    generateMock.mockReset()
+    generateMock.mockResolvedValue({ data, usage: null } as never)
+    return verificadorPeruOpenAi(fakeDb(rows))({ accountId: 'a', conversationId: 'c' })
+  }
+
+  it('la dirección que envía el bot no llega a la IA', async () => {
+    await verificar(SIN_CONFIRMAR, { resultado: 'no_claro', cita: '' })
+    const enviado = generateMock.mock.calls[0][0].messages[0].content
+    expect(enviado).toContain('dónde están ubicados')
+    expect(enviado).not.toContain('LIMA')
+  })
+
+  it('"peru" citando al bot o sin cita queda no_claro', async () => {
+    expect(await verificar(SIN_CONFIRMAR, { resultado: 'peru', cita: 'ATE - LIMA' })).toBe('no_claro')
+    expect(await verificar(SIN_CONFIRMAR, { resultado: 'peru', cita: '' })).toBe('no_claro')
+    expect(await verificar(SIN_CONFIRMAR, { resultado: 'peru' })).toBe('no_claro')
+  })
+
+  it('confirma con las palabras del cliente, también un "Sí" o el botón', async () => {
+    const con = (texto: string) => [AVISO, { sender_type: 'customer', content_text: texto }]
+    expect(await verificar(con('Sí, estoy en Perú'), { resultado: 'peru', cita: 'si, estoy en Peru' })).toBe('peru')
+    expect(await verificar(con('Sí'), { resultado: 'peru', cita: 'Sí' })).toBe('peru')
+    expect(await verificar(con('No, estoy en Chile'), { resultado: 'fuera_de_peru', cita: 'estoy en Chile' })).toBe(
+      'fuera_de_peru',
+    )
+  })
+
+  it('si OpenAI falla sigue siendo error', async () => {
+    loadAiConfigMock.mockResolvedValue(CONFIG as never)
+    generateMock.mockReset()
+    generateMock.mockRejectedValue(new Error('sin saldo'))
+    expect(await verificadorPeruOpenAi(fakeDb(SIN_CONFIRMAR))({ accountId: 'a', conversationId: 'c' })).toBe('error')
   })
 })

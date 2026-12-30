@@ -85,7 +85,12 @@ import { notifyAdminsAiUnavailable } from "@/lib/ai/availability-notify";
 import { attentionFields } from "@/lib/conversations/attention";
 import { canAssignAgentToConversation } from "@/lib/conversations/assignee-guard";
 import { asesorReal } from "@/lib/conversations/perfil-sin-numero";
-import { conservarNotasDerivacion, programarDerivacionAuto } from "@/lib/derivacion-auto";
+import {
+  conservarNotasDerivacion,
+  esNumeroExtranjero,
+  programarDerivacionAuto,
+} from "@/lib/derivacion-auto";
+import { verificadorPeruOpenAi } from "@/lib/derivacion-clasificar";
 import {
   type CollectAiNodeConfig,
   type CollectInputNodeConfig,
@@ -3262,6 +3267,67 @@ export async function findPeruNoticeRun(accountId: string, contactId: string): P
   return isPeruNoticeNode(data as Pick<FlowNodeRow, "node_type" | "config"> | null) ? run.id : null;
 }
 
+/**
+ * A foreign number whose message asks for an advisor before anyone asked
+ * where they are: sends the "solo atendemos Perú" notice (the question)
+ * instead of handing off. Returns null — the usual handoff continues —
+ * for a Peruvian or unknown number, a customer who already said where
+ * they are, one who already got the notice, or a line without it.
+ */
+async function askPeruBeforeHandoff(
+  db: AdminClient,
+  input: DispatchInboundInput,
+): Promise<DispatchInboundResult | null> {
+  try {
+    const { data: contact } = await db
+      .from("contacts")
+      .select("phone")
+      .eq("id", input.contactId)
+      .maybeSingle();
+    if (!esNumeroExtranjero((contact as { phone?: string | null } | null)?.phone)) return null;
+
+    const { data: flows } = await db
+      .from("flows")
+      .select("id")
+      .eq("account_id", input.accountId)
+      .eq("status", "active")
+      .order("created_at", { ascending: true });
+    for (const { id: flowId } of (flows ?? []) as { id: string }[]) {
+      const nodes = await loadAllNodes(db, flowId);
+      const notice = [...nodes.values()].find((n) => isPeruNoticeNode(n));
+      if (!notice) continue;
+      // Asked once already (any earlier run of this flow went through it).
+      const { data: runs, error } = await db
+        .from("flow_runs")
+        .select("id")
+        .eq("flow_id", flowId)
+        .eq("contact_id", input.contactId)
+        .limit(1);
+      if (error || (runs && runs.length > 0)) return null;
+      const where = await verificadorPeruOpenAi(db)({
+        accountId: input.accountId,
+        conversationId: input.conversationId,
+      });
+      if (where === "peru" || where === "fuera_de_peru") return null;
+      const started = await startFlowRunAtNode({
+        accountId: input.accountId,
+        flowId,
+        nodeKey: notice.node_key,
+        contactId: input.contactId,
+        conversationId: input.conversationId,
+        startedVia: { reason: "foreign_number_asked_for_advisor" },
+      });
+      return started.consumed ? started : null;
+    }
+  } catch (err) {
+    console.error(
+      "[flows] askPeruBeforeHandoff failed:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+  return null;
+}
+
 /** Ends the Perú-notice run once the customer said they are not in Perú. */
 export async function endPeruNoticeRun(runId: string): Promise<void> {
   await endRun(supabaseAdmin(), runId, "completed", "extranjero_fuera_peru");
@@ -3699,6 +3765,11 @@ export async function dispatchInboundToFlows(
       return { consumed: false, outcome: "no_match" };
     }
     if (isHumanRequest(input.message)) {
+      // Already queued for an advisor: a new run would undo that handoff.
+      const asked = isAwaitingAdvisor(conversationGate)
+        ? null
+        : await askPeruBeforeHandoff(db, input);
+      if (asked) return asked;
       return handOffOnHumanRequest(db, input, null);
     }
     // Transferred in from another Sagama line: the customer already said
