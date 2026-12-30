@@ -192,12 +192,19 @@ describe('mensajes seguidos', () => {
 })
 
 describe('cron', () => {
-  it('envía el saludo, una sola vez', async () => {
+  it('envía el saludo con imagen, una sola vez', async () => {
     msg(900)
     const intentos = new Map<string, number>()
     const t = en(DIA + 14 * 60 + 30)
     expect((await enviarPendientes(db, t, intentos)).enviados).toBe(1)
+    expect(String(h.botones.mock.calls[0][0].headerImageUrl)).toMatch(/^https:.*\.jpg$/)
     expect((await enviarPendientes(db, t, intentos)).enviados).toBe(0)
+  })
+  it('si la imagen falla, va sin imagen', async () => {
+    h.botones.mockRejectedValueOnce(new Error('Meta API error'))
+    msg(900)
+    expect((await enviarPendientes(db, en(DIA + 14 * 60 + 30), new Map())).enviados).toBe(1)
+    expect(h.botones).toHaveBeenCalledTimes(2)
   })
   it('si salió pero no se guardó, no se repite', async () => {
     h.botones.mockRejectedValueOnce(new Error('sent to Meta but DB insert failed: x'))
