@@ -72,6 +72,7 @@ export const PASOS_NAVIDAD: readonly PasoNavidad[] = [
   {
     dia: 1,
     plantilla: true,
+    imagen: '/branding/anio-nuevo-2027.jpg',
     mensaje: {
       kind: 'buttons',
       body:
