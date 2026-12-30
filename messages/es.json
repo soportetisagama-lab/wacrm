@@ -375,6 +375,7 @@
       "messageSearchLimit": "Se muestran los {max} mensajes más recientes. Escribe más palabras para afinar.",
       "clearSearch": "Borrar búsqueda",
       "filterAll": "Todas",
+      "filterPending": "Por responder",
       "filterUnread": "Sin leer",
       "filterClosed": "Cerradas",
       "tags": "Etiquetas",

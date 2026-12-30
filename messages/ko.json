@@ -375,6 +375,7 @@
       "messageSearchLimit": "최근 메시지 {max}개를 표시합니다. 단어를 더 입력해 범위를 좁히세요.",
       "clearSearch": "검색 지우기",
       "filterAll": "전체",
+      "filterPending": "답변 필요",
       "filterUnread": "읽지 않음",
       "filterClosed": "닫힘",
       "tags": "태그",

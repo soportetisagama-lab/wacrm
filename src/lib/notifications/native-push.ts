@@ -61,10 +61,15 @@ export async function enableNativePush(): Promise<"granted" | "denied"> {
 
   return new Promise((resolve) => {
     // `register()` triggers exactly one of these two listeners. Both
-    // are one-shot here (`removeAllListeners` after) — a later
+    // are one-shot here (`removeListeners` after) — a later
     // re-registration (token refresh) creates its own short-lived
     // listener pair via the same path, never accumulating handlers.
-    PushNotifications.addListener("registration", async (token: Token) => {
+    // Only this pair: NativePushTapHandler's listener must survive.
+    const handles: Promise<{ remove: () => Promise<void> }>[] = [];
+    const removeListeners = async () => {
+      for (const handle of handles) await (await handle).remove();
+    };
+    handles.push(PushNotifications.addListener("registration", async (token: Token) => {
       try {
         await fetch("/api/push/register", {
           method: "POST",
@@ -75,15 +80,15 @@ export async function enableNativePush(): Promise<"granted" | "denied"> {
       } catch (err) {
         console.error("[native-push] Failed to register token:", err);
       } finally {
-        await PushNotifications.removeAllListeners();
+        await removeListeners();
         resolve("granted");
       }
-    });
-    PushNotifications.addListener("registrationError", async (err: RegistrationError) => {
+    }));
+    handles.push(PushNotifications.addListener("registrationError", async (err: RegistrationError) => {
       console.error("[native-push] registration error:", err);
-      await PushNotifications.removeAllListeners();
+      await removeListeners();
       resolve("denied");
-    });
+    }));
     PushNotifications.register();
   });
 }
