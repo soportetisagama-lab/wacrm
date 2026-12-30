@@ -13,6 +13,7 @@ import { loadCommentInbox, runCommentAction } from '@/lib/social/comment-inbox'
 import { resetModerationAlerts } from '@/lib/social/moderation'
 import type { SocialConfigRow } from '@/lib/social/send'
 import { encrypt } from '@/lib/whatsapp/encryption'
+import { ownsTikTokWebhook } from './api'
 import { parseTikTokCommentUpdate, processTikTokCommentUpdate, sweepTikTokComments } from './comments'
 
 // Beyond 2^53 on purpose: JSON.parse would round both.
@@ -267,5 +268,12 @@ describe('Redes', () => {
     hideAnswer = { code: 40001, message: 'no permission' }
     const r = await runCommentAction(setup({}, [row]).db, 'acct-1', null, { action: 'hide', channel: 'tiktok', commentId: CID })
     expect(r).toEqual({ ok: false, status: 502, error: 'TikTok no aplicó el cambio: no permission' })
+  })
+})
+
+describe('ownsTikTokWebhook', () => {
+  it('solo la cuenta de Inox recibe los avisos de la app compartida', () => {
+    expect(ownsTikTokWebhook('4beea043-4589-4017-b9bb-b22a5075bd2d')).toBe(true)
+    expect(ownsTikTokWebhook('otra-linea')).toBe(false)
   })
 })
