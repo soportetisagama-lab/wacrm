@@ -295,7 +295,7 @@ export async function runReaperturaSiToca(db: SupabaseClient, now: Date = new Da
   if (!cfg.activa) return
   const fecha = tocaReapertura(now)
   if (!fecha) return
-  // En Navidad esa plantilla ya la envía lib/navidad (máximo 2 por cliente).
+  // En Año Nuevo esa plantilla ya la envía lib/navidad (máximo 2 por cliente).
   if (navidadEnCurso(now)) return
   const s = (g.__wacrmReapertura ??= { corriendo: false, hecha: null, pasadas: {} })
   if (s.corriendo || s.hecha === fecha) return

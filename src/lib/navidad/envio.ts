@@ -38,19 +38,19 @@ import {
 import { contextoNavidad, leerRespuestaIa } from './ia'
 import { DESPEDIDA_PROVINCIA, SITIO } from './linea'
 import {
-  MENSAJE_24,
+  MENSAJE_31,
   PASOS_NAVIDAD,
   RESPUESTA_OTRO_MENSAJE,
-  RESPUESTAS_24,
+  RESPUESTAS_31,
   RESPUESTAS_LIBRES,
   TEXTO_RECORDATORIO,
 } from './secuencia'
 import { detectarUbicacion } from './ubicacion'
 
 // ============================================================
-// Envío real de los mensajes de Navidad (24 al 28 de diciembre de 2026).
-// Se apaga con NAVIDAD_ENVIO=0. Solo WhatsApp y solo clientes que
-// escribieron desde el 24. Las reglas están en estado.ts.
+// Envío real de los mensajes de Año Nuevo (31 de diciembre de 2026 al 4 de enero de 2027).
+// Se apaga con ANIO_NUEVO_ENVIO=0. Solo WhatsApp y solo clientes que
+// escribieron desde el 31. Las reglas están en estado.ts.
 //
 // - runNavidadSiToca: cron, envía el mensaje del día, el recordatorio o la
 //   plantilla.
@@ -159,7 +159,7 @@ async function seguirConLlamada(chat: Chat, estado: EstadoNavidad): Promise<void
 }
 
 /**
- * Botón de Navidad (del chat o de una plantilla) o "NO" a una plantilla.
+ * Botón de Año Nuevo (del chat o de una plantilla) o "NO" a una plantilla.
  * True si ya se le contestó: nada más debe responder ese mensaje.
  */
 export async function responderBotonNavidad(
@@ -184,7 +184,7 @@ export async function responderBotonNavidad(
         .eq('id', chat.contactId)
         .eq('account_id', chat.accountId)
       if (error) console.error(LOG, 'no se guardó la baja:', error.message)
-      await enviarTexto(chat, '🎄 Listo, no te enviaremos más promociones. ¡Felices fiestas! 🎁')
+      await enviarTexto(chat, '🎆 Listo, no te enviaremos más promociones. ¡Feliz 2027! 🎉')
       return true
     }
     const estado = leerEstado(filas)
@@ -204,7 +204,7 @@ export async function responderBotonNavidad(
 }
 
 /**
- * True si estos días contesta Navidad en este chat, en lugar del menú, las
+ * True si estos días contesta Año Nuevo en este chat, en lugar del menú, las
  * automatizaciones y la IA de siempre. Siguen como siempre: Instagram y
  * Messenger, números extranjeros o sin número, spam, chats transferidos a
  * otra línea y los que un asesor está atendiendo. Nunca lanza.
@@ -328,12 +328,12 @@ export async function responderNavidad(
 
     if (ia) {
       if (estado.provincia && ia.ubicacion && !ia.provincia) {
-        await enviarTexto(chat, RESPUESTAS_24.nav24_lima)
+        await enviarTexto(chat, RESPUESTAS_31.an31_lima)
         return
       }
       const pregunta = estado.ultimoEnvio === null && !estado.ubicacion && !ia.ubicacion
       if (pregunta) {
-        await engineSendInteractiveButtons({ ...chat, bodyText: ia.texto, buttons: MENSAJE_24.buttons })
+        await engineSendInteractiveButtons({ ...chat, bodyText: ia.texto, buttons: MENSAJE_31.buttons })
       } else {
         await enviarTexto(chat, ia.texto, !ia.provincia)
       }
@@ -347,9 +347,9 @@ export async function responderNavidad(
       return
     }
     if (lugar && (estado.ultimoEnvio === null || estado.provincia)) {
-      await enviarTexto(chat, RESPUESTAS_24[lugar === 'lima' ? 'nav24_lima' : 'nav24_provincia'])
+      await enviarTexto(chat, RESPUESTAS_31[lugar === 'lima' ? 'an31_lima' : 'an31_provincia'])
     } else if (estado.ultimoEnvio === null && !estado.ubicacion) {
-      await engineSendInteractiveButtons({ ...chat, bodyText: MENSAJE_24.body, buttons: MENSAJE_24.buttons })
+      await engineSendInteractiveButtons({ ...chat, bodyText: MENSAJE_31.body, buttons: MENSAJE_31.buttons })
     } else {
       const fijas = new Set<string | null>(Object.values(RESPUESTAS_LIBRES))
       const repetida = delBotHoy.some((m) => fijas.has(m.content_text))
@@ -428,7 +428,7 @@ const g = globalThis as {
   __wacrmNavidad?: { corriendo: boolean; ultima: number; intentos: Map<string, number> }
 }
 
-/** Entrada del cron de flujos. Se apaga con NAVIDAD_ENVIO=0; cada 5 min. Nunca lanza. */
+/** Entrada del cron de flujos. Se apaga con ANIO_NUEVO_ENVIO=0; cada 5 min. Nunca lanza. */
 export async function runNavidadSiToca(db: SupabaseClient, ahora: Date = new Date()): Promise<void> {
   if (!navidadEnCurso(ahora)) return
   const s = (g.__wacrmNavidad ??= { corriendo: false, ultima: 0, intentos: new Map() })

@@ -9,8 +9,8 @@ import {
   historialChat,
   irAlDia,
   mensajePlantilla,
-  MENSAJE_24,
-  simularNavidad as simularDesde24,
+  MENSAJE_31,
+  simularNavidad as simularDesde31,
   type AccionCliente,
   type TipoLibre,
 } from './secuencia'
@@ -20,13 +20,13 @@ const D = 24 * H
 const primeros = PASOS_NAVIDAD.map((p) => p.mensaje.buttons[0].id)
 
 const HOLA: AccionCliente = { tipo: 'texto', texto: 'Hola' }
-/** Cliente que escribe una vez el 24 a `hora` y luego pasa el tiempo. */
+/** Cliente que escribe una vez el 31 a `hora` y luego pasa el tiempo. */
 const simularNavidad = (hora: number, acciones: AccionCliente[]) =>
-  simularDesde24(hora, [HOLA, null, ...acciones])
+  simularDesde31(hora, [HOLA, null, ...acciones])
 
 describe('mensajes de Navidad', () => {
-  it('el del 24 cumple los límites de WhatsApp', () => {
-    expect(validateInteractivePayload(MENSAJE_24)).toEqual({ ok: true })
+  it('el del 31 cumple los límites de WhatsApp', () => {
+    expect(validateInteractivePayload(MENSAJE_31)).toEqual({ ok: true })
   })
   it('cumplen los límites de WhatsApp y cada botón tiene emoji y respuesta', () => {
     for (const p of PASOS_NAVIDAD) {
@@ -41,7 +41,7 @@ describe('mensajes de Navidad', () => {
 })
 
 describe('horaEnvio', () => {
-  it('el 25 sale entre 1 y 3 p. m., con 3 horas de margen si se puede', () => {
+  it('el 1 sale entre 1 y 3 p. m., con 3 horas de margen si se puede', () => {
     expect(horaEnvio(1, 14 * H + 30, 14 * H + 30)).toBe(D + 13 * H)
     expect(horaEnvio(1, 17 * H, 17 * H)).toBe(D + 14 * H)
     expect(horaEnvio(1, 20 * H, 20 * H)).toBe(D + 15 * H)
@@ -52,7 +52,7 @@ describe('horaEnvio', () => {
   it('sale la noche anterior si el chat se cierra de madrugada', () => {
     expect(horaEnvio(1, 6 * H, 6 * H)).toBe(20 * H)
   })
-  it('el 26 sale 22 horas después, entre las 10 a. m. y las 8 p. m.', () => {
+  it('el 2 sale 22 horas después, entre las 10 a. m. y las 8 p. m.', () => {
     expect(horaEnvio(2, D + 14 * H, 14 * H)).toBe(2 * D + 12 * H)
     expect(horaEnvio(2, D + 11 * H, 14 * H)).toBe(2 * D + 10 * H)
     expect(horaEnvio(2, D + 23 * H, 14 * H)).toBe(2 * D + 20 * H)
@@ -66,7 +66,7 @@ describe('simularNavidad', () => {
   const mensajes = (acciones: AccionCliente[], hora = 16 * H) =>
     simularNavidad(hora, acciones).eventos.filter((e) => e.tipo === 'mensaje')
 
-  it('si escribió el 24 desde las 9 a. m. y responde siempre, llega abierto al lunes', () => {
+  it('si escribió el 31 desde las 9 a. m. y responde siempre, llega abierto al lunes', () => {
     for (let hora = 9 * H; hora < D; hora++) {
       expect(mensajes(todo, hora)).toHaveLength(4)
       expect(simularNavidad(hora, todo)).toMatchObject({ fase: 'fin', llegaAlLunes: true })
@@ -143,56 +143,56 @@ describe('simularNavidad', () => {
   })
 })
 
-describe('24 de diciembre y cambio de día', () => {
+describe('31 de diciembre y cambio de día', () => {
   it('empieza vacío y espera a que escriba el cliente', () => {
-    expect(simularDesde24(16 * H, [])).toMatchObject({ fase: 'inicio', paso: null, eventos: [] })
-    expect(irAlDia([], 16 * H, 25)).toEqual([])
+    expect(simularDesde31(16 * H, [])).toMatchObject({ fase: 'inicio', paso: null, eventos: [] })
+    expect(irAlDia([], 16 * H, 32)).toEqual([])
   })
   it('responde todo preguntando Lima o provincia, hasta que lo diga', () => {
-    const tipos = (a: AccionCliente[]) => simularDesde24(16 * H, a).eventos.map((e) => e.tipo)
-    expect(tipos([HOLA, HOLA])).toEqual(['libre', 'pregunta24', 'libre', 'pregunta24'])
-    expect(tipos([HOLA, 'nav24_lima', HOLA])).toEqual([
-      'libre', 'pregunta24', 'cliente', 'respuesta', 'libre', 'respuesta',
+    const tipos = (a: AccionCliente[]) => simularDesde31(16 * H, a).eventos.map((e) => e.tipo)
+    expect(tipos([HOLA, HOLA])).toEqual(['libre', 'pregunta31', 'libre', 'pregunta31'])
+    expect(tipos([HOLA, 'an31_lima', HOLA])).toEqual([
+      'libre', 'pregunta31', 'cliente', 'respuesta', 'libre', 'respuesta',
     ])
   })
   it('avanza y retrocede de día', () => {
-    let a = irAlDia([HOLA], 16 * H, 25)
-    expect(diaActual(a, 16 * H)).toBe(25)
-    a = irAlDia([...a, primeros[0], HOLA], 16 * H, 26)
-    expect(diaActual(a, 16 * H)).toBe(26)
-    a = irAlDia([...a, primeros[1]], 16 * H, 27)
-    expect(diaActual(a, 16 * H)).toBe(27)
-    const atras = irAlDia(a, 16 * H, 25)
-    expect(diaActual(atras, 16 * H)).toBe(25)
+    let a = irAlDia([HOLA], 16 * H, 32)
+    expect(diaActual(a, 16 * H)).toBe(32)
+    a = irAlDia([...a, primeros[0], HOLA], 16 * H, 33)
+    expect(diaActual(a, 16 * H)).toBe(33)
+    a = irAlDia([...a, primeros[1]], 16 * H, 34)
+    expect(diaActual(a, 16 * H)).toBe(34)
+    const atras = irAlDia(a, 16 * H, 32)
+    expect(diaActual(atras, 16 * H)).toBe(32)
     expect(atras).toContain(primeros[0])
     expect(atras).not.toContain(primeros[1])
-    expect(irAlDia(a, 16 * H, 24)).toEqual([HOLA])
+    expect(irAlDia(a, 16 * H, 31)).toEqual([HOLA])
   })
-  it('si nunca responde: el 26 no se envía nada y el 27 llega la plantilla', () => {
-    const el26 = irAlDia([HOLA], 16 * H, 26)
-    const s26 = simularDesde24(16 * H, el26)
-    expect(s26).toMatchObject({ fase: 'cerrado', dia: 26, paso: 0 })
-    expect(s26.eventos.at(-1)?.tipo).toBe('sinEnvio')
-    const el27 = irAlDia(el26, 16 * H, 27)
-    const s27 = simularDesde24(16 * H, el27)
-    expect(s27).toMatchObject({ fase: 'plantilla', dia: 27, paso: 2 })
-    expect(s27.eventos.at(-1)).toMatchObject({ tipo: 'plantilla', minuto: 3 * D + 13 * H })
-    expect(simularDesde24(16 * H, [...el27, null])).toMatchObject({ fase: 'cerrado', llegaAlLunes: false })
+  it('si nunca responde: el 2 no se envía nada y el 3 llega la plantilla', () => {
+    const el2 = irAlDia([HOLA], 16 * H, 33)
+    const s2 = simularDesde31(16 * H, el2)
+    expect(s2).toMatchObject({ fase: 'cerrado', dia: 33, paso: 0 })
+    expect(s2.eventos.at(-1)?.tipo).toBe('sinEnvio')
+    const el3 = irAlDia(el2, 16 * H, 34)
+    const s3 = simularDesde31(16 * H, el3)
+    expect(s3).toMatchObject({ fase: 'plantilla', dia: 34, paso: 2 })
+    expect(s3.eventos.at(-1)).toMatchObject({ tipo: 'plantilla', minuto: 3 * D + 13 * H })
+    expect(simularDesde31(16 * H, [...el3, null])).toMatchObject({ fase: 'cerrado', llegaAlLunes: false })
     // Toca un botón de la plantilla: se abre y pregunta el horario de llamada.
-    expect(simularDesde24(16 * H, [...el27, primeros[2]])).toMatchObject({
+    expect(simularDesde31(16 * H, [...el3, primeros[2]])).toMatchObject({
       fase: 'esperando',
       paso: 3,
       llegaAlLunes: true,
     })
   })
-  it('si escribe el 26 con el chat cerrado, se abre y recibe el mensaje del día', () => {
-    const s = simularDesde24(16 * H, [...irAlDia([HOLA], 16 * H, 26), HOLA])
-    expect(s).toMatchObject({ fase: 'esperando', dia: 26, paso: 1 })
+  it('si escribe el 2 con el chat cerrado, se abre y recibe el mensaje del día', () => {
+    const s = simularDesde31(16 * H, [...irAlDia([HOLA], 16 * H, 33), HOLA])
+    expect(s).toMatchObject({ fase: 'esperando', dia: 33, paso: 1 })
     expect(s.eventos.slice(-3).map((e) => e.tipo)).toEqual(['libre', 'respuesta', 'mensaje'])
   })
   it('llega a cualquier día desde cualquier hora sin que responda', () => {
     for (let hora = 0; hora < D; hora += 10) {
-      for (const dia of [25, 26, 27]) expect(diaActual(irAlDia([HOLA], hora, dia), hora)).toBe(dia)
+      for (const dia of [32, 33, 34]) expect(diaActual(irAlDia([HOLA], hora, dia), hora)).toBe(dia)
     }
   })
   it('los botones de la plantilla no llevan emojis y respetan el límite', () => {
@@ -207,9 +207,9 @@ describe('24 de diciembre y cambio de día', () => {
 })
 
 describe('respuestas de la IA', () => {
-  it('mientras responde no contesta ni avanza, ni el 24 ni el domingo', () => {
+  it('mientras responde no contesta ni avanza, ni el 31 ni el domingo', () => {
     const espera: AccionCliente = { tipo: 'texto', texto: 'Hola', id: 1, pendiente: true }
-    const s24 = simularDesde24(16 * H, [espera])
+    const s24 = simularDesde31(16 * H, [espera])
     expect(s24.fase).toBe('pensando')
     expect(s24.eventos.map((e) => e.tipo)).toEqual(['libre'])
     const domingo = simularNavidad(16 * H, [primeros[0], null, primeros[1], null, espera])
@@ -217,13 +217,13 @@ describe('respuestas de la IA', () => {
     expect(domingo.eventos.at(-1)?.tipo).toBe('libre')
   })
   it('usa el texto de la IA y deja de preguntar cuando ya sabe dónde está', () => {
-    const s = simularDesde24(16 * H, [
+    const s = simularDesde31(16 * H, [
       { tipo: 'texto', texto: 'Hola', respuesta: '¡Hola! ¿Lima o provincia?' },
       { tipo: 'texto', texto: 'Soy de Arequipa', respuesta: '¡Gracias!', ubicacion: true },
       HOLA,
     ])
     expect(s.ubicacion).toBe(true)
-    expect(s.eventos.filter((e) => e.tipo === 'pregunta24')).toHaveLength(1)
+    expect(s.eventos.filter((e) => e.tipo === 'pregunta31')).toHaveLength(1)
     expect(historialChat(s.eventos).slice(0, 4)).toEqual([
       { rol: 'cliente', texto: 'Hola' },
       { rol: 'bot', texto: '¡Hola! ¿Lima o provincia?' },

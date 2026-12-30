@@ -31,7 +31,7 @@ export default function ProbarBotPage() {
           <TabsList>
             <TabsTrigger value="chat">Chat de WhatsApp</TabsTrigger>
             <TabsTrigger value="comentario">Comentario FB/IG</TabsTrigger>
-            <TabsTrigger value="navidad">🎄 Navidad</TabsTrigger>
+            <TabsTrigger value="navidad">🎆 Año Nuevo</TabsTrigger>
           </TabsList>
           <TabsContent value="chat" className="mt-4">
             <ProbarBotChat />
