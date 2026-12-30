@@ -3,29 +3,29 @@ import {
   horaEnvio,
   horaPreferida,
   horaRecordatorio,
-  MENSAJE_24,
+  MENSAJE_31,
   PASOS_NAVIDAD,
   REGRESO_ASESORES,
-  RESPUESTAS_24,
+  RESPUESTAS_31,
   TEXTO_RECORDATORIO,
   VENTANA_MIN,
 } from './secuencia'
 import { detectarUbicacion } from './ubicacion'
 
 // ============================================================
-// Envío real de Navidad: qué toca enviar en un chat según los mensajes
+// Envío real de Año Nuevo: qué toca enviar en un chat según los mensajes
 // que ya tiene guardados. Sin marcas aparte: lo enviado se reconoce por
 // su texto o por el nombre de la plantilla. Funciones puras.
 // ============================================================
 
 const HORA = 60
 const DIA = 24 * HORA
-/** 24/12/2026 00:00 en Lima. */
-export const INICIO_MS = Date.UTC(2026, 11, 24, 5)
+/** 31/12/2026 00:00 en Lima. */
+export const INICIO_MS = Date.UTC(2026, 11, 31, 5)
 
 export const PLANTILLAS: Readonly<Record<number, string>> = {
-  0: 'navidad_2026_saludo',
-  2: 'navidad_2026_proyecto',
+  0: 'anio_nuevo_2027_saludo',
+  2: 'anio_nuevo_2027_proyecto',
 }
 export const PASO_PROYECTO = 2
 export const PASO_LLAMADA = 3
@@ -45,12 +45,12 @@ export function minutoNavidad(fecha: Date): number {
   return Math.floor((fecha.getTime() - INICIO_MS) / 60_000)
 }
 
-/** Encendido por fecha (NAVIDAD_ENVIO=0 lo apaga): entre el 24 (00:00) y el lunes 28 (08:00). */
+/** Encendido por fecha (ANIO_NUEVO_ENVIO=0 lo apaga): entre el 31 (00:00) y el lunes 4 (08:00). */
 export function navidadEnCurso(
   ahora: Date = new Date(),
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  if (env.NAVIDAD_ENVIO?.trim() === '0') return false
+  if (env.ANIO_NUEVO_ENVIO?.trim() === '0') return false
   const minuto = minutoNavidad(ahora)
   return minuto >= 0 && minuto < REGRESO_ASESORES
 }
@@ -67,7 +67,7 @@ export interface FilaMensaje {
 }
 
 export interface EstadoNavidad {
-  /** Último mensaje del cliente, o null si no escribió desde el 24. */
+  /** Último mensaje del cliente, o null si no escribió desde el 31. */
   ultima: number | null
   /** Hora del día en que suele escribir. */
   habitual: number
@@ -109,10 +109,10 @@ export function leerEstado(filas: readonly FilaMensaje[]): EstadoNavidad {
       primerDia ??= dia
       if (dia === primerDia) e.habitual = minuto % DIA
       const id = m.interactive_reply_id
-      if (id === 'nav24_lima') {
+      if (id === 'an31_lima') {
         e.ubicacion = true
         e.provincia = false
-      } else if (id === 'nav24_provincia') {
+      } else if (id === 'an31_provincia') {
         e.ubicacion = true
         e.provincia = DESPEDIDA_PROVINCIA !== null
       } else if (m.content_text && detectarUbicacion(m.content_text)) {
@@ -130,7 +130,7 @@ export function leerEstado(filas: readonly FilaMensaje[]): EstadoNavidad {
       e.ultimoEnvio = { paso, minuto, recordatorio: false }
     } else if (m.content_text === TEXTO_RECORDATORIO) {
       e.ultimoEnvio = { paso: e.ultimoEnvio?.paso ?? 0, minuto, recordatorio: true }
-    } else if (m.content_text === RESPUESTAS_24.nav24_lima) {
+    } else if (m.content_text === RESPUESTAS_31.an31_lima) {
       e.ubicacion = true
       e.provincia = false
     } else if (DESPEDIDA_PROVINCIA !== null && m.content_text === DESPEDIDA_PROVINCIA) {
@@ -198,9 +198,9 @@ export function decidirEnvio(e: EstadoNavidad, ahora: number): EnvioPendiente | 
   return sobra ? null : { tipo: 'recordatorio', paso: envio.paso }
 }
 
-/** Todos los botones de Navidad: siguen funcionando aunque se toquen otro día. */
+/** Todos los botones de Año Nuevo: siguen funcionando aunque se toquen otro día. */
 const RESPUESTA_POR_BOTON = new Map<string, { paso: number | null; texto: string }>([
-  ...MENSAJE_24.buttons.map((b) => [b.id, { paso: null, texto: RESPUESTAS_24[b.id] }] as const),
+  ...MENSAJE_31.buttons.map((b) => [b.id, { paso: null, texto: RESPUESTAS_31[b.id] }] as const),
   ...PASOS_NAVIDAD.flatMap((p, paso) =>
     p.mensaje.buttons.map((b) => [b.id, { paso, texto: p.respuestas[b.id] }] as const),
   ),
@@ -216,7 +216,7 @@ const sinAdornos = (t: string) =>
     .trim()
     .toLowerCase()
 
-/** Plantilla de Navidad si es lo último que se le envió, o null. */
+/** Plantilla de Año Nuevo si es lo último que se le envió, o null. */
 export function ultimaPlantilla(filas: readonly FilaMensaje[]): string | null {
   const nombre = filas.findLast((m) => m.sender_type !== 'customer')?.template_name ?? ''
   return Object.values(PLANTILLAS).includes(nombre) ? nombre : null

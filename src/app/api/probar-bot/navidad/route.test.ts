@@ -48,7 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   m.requireRole.mockResolvedValue({ accountId: 'a', userId: 'u' })
   m.loadAiConfig.mockResolvedValue(config)
-  m.generateReply.mockResolvedValue({ text: '🎄 ¡Hola!', usage: null })
+  m.generateReply.mockResolvedValue({ text: '🎆 ¡Hola!', usage: null })
 })
 
 describe('Navidad con IA', () => {
@@ -57,17 +57,17 @@ describe('Navidad con IA', () => {
     expect((await pedir({ historial: hola })).status).toBe(403)
     expect(m.generateReply).not.toHaveBeenCalled()
   })
-  it('responde con el prompt de la cuenta, el regreso del 28 y sin precios al final', async () => {
+  it('responde con el prompt de la cuenta, el regreso del 4 y sin precios al final', async () => {
     expect((await pedir({ historial: hola })).body).toEqual({
-      texto: '🎄 ¡Hola!',
+      texto: '🎆 ¡Hola!',
       ubicacion: false,
       provincia: false,
       transcripcion: null,
     })
     const { systemPrompt, messages } = m.generateReply.mock.calls[0][0]
     expect(systemPrompt).toContain('Somos Castor')
-    expect(systemPrompt).toContain('December 28')
-    expect(systemPrompt.lastIndexOf('never give prices')).toBeGreaterThan(systemPrompt.indexOf('December 28'))
+    expect(systemPrompt).toContain('January 4')
+    expect(systemPrompt.lastIndexOf('never give prices')).toBeGreaterThan(systemPrompt.indexOf('January 4'))
     expect(messages).toEqual([{ role: 'user', content: 'Hola' }])
   })
   it('detecta la ubicación y quita la marca', async () => {
@@ -83,7 +83,7 @@ describe('Navidad con IA', () => {
       m.generateReply.mockResolvedValue({ text, usage: null })
       expect((await pedir({ historial: hola })).body.texto).toBeNull()
     }
-    const normal = 'Un asesor preparará tu cotización el lunes 28 de diciembre. ¡Todo listo para el 2027!'
+    const normal = 'Un asesor preparará tu cotización el lunes 4 de enero. ¡Todo listo para el 2027!'
     m.generateReply.mockResolvedValue({ text: normal, usage: null })
     expect((await pedir({ historial: hola })).body.texto).toBe(normal)
   })

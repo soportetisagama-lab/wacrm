@@ -18,7 +18,7 @@ import { minutoAIso, PASOS_NAVIDAD } from '@/lib/navidad/secuencia'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 
 /**
- * "Probar bot" → pestaña Navidad (solo administradores). Responde con la
+ * "Probar bot" → pestaña Año Nuevo (solo administradores). Responde con la
  * IA de la cuenta a lo que el administrador escribe como cliente.
  * No envía nada por WhatsApp y no guarda ni el mensaje ni el archivo.
  *

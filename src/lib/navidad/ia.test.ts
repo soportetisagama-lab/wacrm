@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { contextoNavidad, daMonto, leerRespuestaIa } from './ia'
-import { MENSAJE_24, PASOS_NAVIDAD, RESPUESTA_PROVINCIA } from './secuencia'
+import { MENSAJE_31, PASOS_NAVIDAD, RESPUESTA_PROVINCIA } from './secuencia'
 
 describe('daMonto', () => {
   it.each([
@@ -26,12 +26,12 @@ describe('daMonto', () => {
   ])('bloquea: %s', (t) => expect(daMonto(t)).toBe(true))
 
   it.each([
-    'Un asesor preparará tu cotización el lunes 28 de diciembre.',
+    'Un asesor preparará tu cotización el lunes 4 de enero.',
     '¡Todo listo para el 2027!',
     'Tu cotización estará lista para empezar el 2027 con todo.',
-    'Atendemos desde el lunes 28 de diciembre, de 8 a 5.',
+    'Atendemos desde el lunes 4 de enero, de 8 a 5.',
     'Hacemos mesas desde 120 cm de largo.',
-    'El precio lo confirma tu asesor el lunes 28.',
+    'El precio lo confirma tu asesor el lunes 4.',
     'Estamos en Av. Los Pinos s/n, Lima.',
     '¿Es para un solo local?',
     'Hacemos mesas desde 1200 mm.',
@@ -41,7 +41,7 @@ describe('daMonto', () => {
   ])('deja pasar: %s', (t) => expect(daMonto(t)).toBe(false))
 
   it('no bloquea los mensajes de la casa', () => {
-    const textos = [MENSAJE_24.body, ...PASOS_NAVIDAD.flatMap((p) => [p.mensaje.body, ...Object.values(p.respuestas)])]
+    const textos = [MENSAJE_31.body, ...PASOS_NAVIDAD.flatMap((p) => [p.mensaje.body, ...Object.values(p.respuestas)])]
     expect(textos.filter(daMonto)).toEqual([])
   })
 })
@@ -55,8 +55,8 @@ it('en provincia la despedida es fija, diga lo que diga la IA', () => {
   const despedida = { texto: RESPUESTA_PROVINCIA, ubicacion: true, provincia: true }
   expect(leerRespuestaIa('Un asesor te llamará el lunes. [[PROVINCIA]]')).toEqual(despedida)
   expect(leerRespuestaIa('[[PROVINCIA]]')).toEqual(despedida)
-  expect(leerRespuestaIa('¡Felices fiestas! 🎄', true)).toEqual({
-    texto: '¡Felices fiestas! 🎄',
+  expect(leerRespuestaIa('¡Felices fiestas! 🎆', true)).toEqual({
+    texto: '¡Felices fiestas! 🎆',
     ubicacion: false,
     provincia: false,
   })
