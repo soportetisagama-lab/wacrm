@@ -15,6 +15,7 @@ import {
   NOTA_EN_TURNO,
   esNumeroExtranjero,
   origenGoogle,
+  origenTiktok,
   celularDerivacion,
   conservarNotasDerivacion,
   derivacionConfigurada,
@@ -656,6 +657,27 @@ describe('clasificación lead / ATC', () => {
     expect(origenGoogle('Hola, vi su anuncio de Google')).toBe('Anuncio')
     expect(origenGoogle('Quiero visitar la planta de producción')).toBe('')
     expect(origenGoogle(null)).toBe('')
+  })
+
+  it('origenTiktok: lee el primer mensaje; el anuncio de Meta y Google mandan', () => {
+    expect(origenTiktok('Vi sus videos en Tiktok, quisiera información ¿Podrían asesorarme ?')).toBe(true)
+    expect(origenTiktok('Los vi en TIK TOK')).toBe(true)
+    expect(origenTiktok('vengo de tik-tok')).toBe(true)
+    expect(origenTiktok('Hola, quiero una cocina')).toBe(false)
+    expect(origenTiktok(null)).toBe(false)
+    expect(origenTiktok('Vi su TikTok', '120244237692080013')).toBe(false)
+    expect(origenTiktok('Vi su anuncio de Google y TikTok')).toBe(false)
+  })
+
+  it('cliente que viene de TikTok → el PHP recibe origen_tiktok; los demás no', async () => {
+    const enviar = async (mensaje: string) => {
+      const store = makeStore({ loadPrimerMensaje: vi.fn().mockResolvedValue(mensaje), loadAdId: vi.fn().mockResolvedValue('') })
+      const fetchFn = okFetch({ ok: true, asesor_id: 42, asesor_nombre: 'Luis' })
+      await derivarAuto('conv-1', { store, env: ENV, fetchFn, now: DENTRO, clasificar: fijo({ tipo: 'lead', motivo: '' }) })
+      return bodyDe(fetchFn)
+    }
+    expect(await enviar('Vi sus videos en Tiktok')).toMatchObject({ origen_tiktok: true, codigo_anuncio: '', origen_google: '' })
+    expect(await enviar('Hola')).not.toHaveProperty('origen_tiktok')
   })
 
   it('busca trabajo → destino ATC con el motivo legible', async () => {
