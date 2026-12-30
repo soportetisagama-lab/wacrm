@@ -35,6 +35,13 @@ vi.mock("./admin-client", () => ({
   supabaseAdmin: () => adminDbHolder.current,
 }));
 
+// The Perú check calls OpenAI: only that one is replaced.
+const { verificarPeruMock } = vi.hoisted(() => ({ verificarPeruMock: vi.fn() }));
+vi.mock("@/lib/derivacion-clasificar", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/derivacion-clasificar")>()),
+  verificadorPeruOpenAi: () => verificarPeruMock,
+}));
+
 import { runAutoReplyForPendingBurst } from "@/lib/ai/auto-reply";
 import {
   matchReplyId,
@@ -4157,6 +4164,114 @@ describe("dispatchInboundToFlows — customer asks for a human ('humano', 'aseso
     expect(result.outcome).toBe("handed_off");
     expect(engineSendText).not.toHaveBeenCalled();
     expect(conversationUpdates.some((u) => u.status === "pending")).toBe(true);
+  });
+});
+
+describe("dispatchInboundToFlows — foreign number asks for an advisor before the Perú question", () => {
+  const FLOW: Partial<FlowRow> = {
+    id: "flow-faq",
+    account_id: "acct-1",
+    status: "active",
+    trigger_type: "returning_message",
+    trigger_config: {},
+    entry_node_id: "aviso_solo_peru",
+  };
+  const AVISO: Partial<FlowNodeRow> = {
+    node_key: "aviso_solo_peru",
+    node_type: "send_buttons",
+    config: {
+      text: "Solo atendemos Perú. ¿Dónde se encuentra usted?",
+      buttons: [{ reply_id: "si_peru", title: "Sí, estoy en Perú", next_node_key: "topics" }],
+    },
+  };
+
+  function setup(opts: {
+    phone: string;
+    earlierRun?: boolean;
+    nodes?: Partial<FlowNodeRow>[];
+    gate?: { status?: string; ai_autoreply_disabled?: boolean };
+  }) {
+    const fake = makeReentryOverrideFakeDb({
+      conversationGate: { assigned_agent_id: null, ...opts.gate },
+      flows: [FLOW],
+      flowNodes: opts.nodes ?? [AVISO],
+    });
+    const baseFrom = fake.db.from as (table: string) => unknown;
+    (fake.db as { from: unknown }).from = (table: string) => {
+      if (table === "contacts") {
+        return reentryChain(() => Promise.resolve({ data: { phone: opts.phone }, error: null }));
+      }
+      if (table === "flows") {
+        // loadFlow reads one row by id; the listing reads the array.
+        const chain = reentryChain(() => Promise.resolve({ data: [FLOW], error: null }));
+        chain.maybeSingle = () => Promise.resolve({ data: FLOW, error: null });
+        return chain;
+      }
+      if (table === "flow_runs" && opts.earlierRun) {
+        const chain = reentryChain(() =>
+          Promise.resolve({ data: [{ id: "run-old" }], error: null, count: 1 }),
+        );
+        // Ended run: none active for this contact.
+        chain.maybeSingle = () => Promise.resolve({ data: null, error: null });
+        const activeOnly = { ...chain, limit: () => chain };
+        return { ...(baseFrom(table) as object), select: (cols: string) => (cols === "id" ? activeOnly : (baseFrom(table) as { select: (c: string) => unknown }).select(cols)) };
+      }
+      return baseFrom(table);
+    };
+    adminDbHolder.current = fake.db;
+    return fake;
+  }
+
+  beforeEach(() => {
+    verificarPeruMock.mockReset();
+    verificarPeruMock.mockResolvedValue("no_claro");
+    vi.mocked(engineSendText).mockClear();
+    vi.mocked(engineSendText).mockResolvedValue({ whatsapp_message_id: "wamid.ack" } as never);
+    vi.mocked(engineSendInteractiveButtons).mockClear();
+    vi.mocked(engineSendInteractiveButtons).mockResolvedValue({ whatsapp_message_id: "wamid.btn" } as never);
+  });
+
+  const TEXT = "Quiero contactar con un Asesor especializado";
+
+  it("asks where they are instead of handing off", async () => {
+    const { conversationUpdates } = setup({ phone: "393500000000" });
+    const result = await dispatchInboundToFlows(reentryInput(TEXT));
+    expect(result.consumed).toBe(true);
+    expect(result.outcome).not.toBe("handed_off");
+    expect(engineSendInteractiveButtons).toHaveBeenCalledTimes(1);
+    expect(engineSendText).not.toHaveBeenCalled();
+    expect(conversationUpdates.some((u) => u.status === "pending")).toBe(false);
+  });
+
+  it("a Peruvian number is handed off as before, without calling the check", async () => {
+    setup({ phone: "51900000000" });
+    expect((await dispatchInboundToFlows(reentryInput(TEXT))).outcome).toBe("handed_off");
+    expect(engineSendInteractiveButtons).not.toHaveBeenCalled();
+    expect(verificarPeruMock).not.toHaveBeenCalled();
+  });
+
+  it("already said they are in Perú: handed off, no question", async () => {
+    verificarPeruMock.mockResolvedValue("peru");
+    setup({ phone: "393500000000" });
+    expect((await dispatchInboundToFlows(reentryInput(TEXT))).outcome).toBe("handed_off");
+    expect(engineSendInteractiveButtons).not.toHaveBeenCalled();
+  });
+
+  it("already got the notice in an earlier run: not asked twice", async () => {
+    setup({ phone: "393500000000", earlierRun: true });
+    expect((await dispatchInboundToFlows(reentryInput(TEXT))).outcome).toBe("handed_off");
+    expect(engineSendInteractiveButtons).not.toHaveBeenCalled();
+  });
+
+  it("already waiting for an advisor: that handoff is not undone", async () => {
+    setup({ phone: "393500000000", gate: { status: "pending", ai_autoreply_disabled: true } });
+    expect((await dispatchInboundToFlows(reentryInput(TEXT))).outcome).toBe("handed_off");
+    expect(engineSendInteractiveButtons).not.toHaveBeenCalled();
+  });
+
+  it("a line without the notice keeps the usual handoff", async () => {
+    setup({ phone: "393500000000", nodes: [END_NODE] });
+    expect((await dispatchInboundToFlows(reentryInput(TEXT))).outcome).toBe("handed_off");
   });
 });
 
