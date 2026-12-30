@@ -25,6 +25,7 @@ import { runNightlyLearningIfDue } from '@/lib/ai/learning/nightly'
 import { runColaDerivacionSiToca } from '@/lib/derivacion-auto'
 import { runAperturaCierreSiToca } from '@/lib/xlr8/apertura-cierre'
 import { plantillaAntesDeDerivar, runReaperturaSiToca } from '@/lib/derivacion-reapertura'
+import { derivarExtranjeroSinRespuesta } from '@/lib/extranjero-sin-respuesta'
 import { runNavidadSiToca } from '@/lib/navidad/envio'
 import { navidadEnCurso } from '@/lib/navidad/estado'
 import { runComplaintSyncIfDue } from '@/lib/social/complaints'
@@ -233,6 +234,9 @@ async function runFlowsCron(): Promise<Response> {
       }
       continue // timed out (or lost the race) — not nudge-eligible either way
     }
+
+    // Extranjero que no respondió al aviso "solo atendemos Perú" en 2 h: a ATC.
+    if (await derivarExtranjeroSinRespuesta(admin, r, now)) continue
 
     if (await maybeSendInactivityNudge(admin, r, ageHours * 60, now)) {
       nudged += 1
