@@ -330,6 +330,20 @@ export function origenGoogle(primerMensaje: string | null | undefined): '' | 'Se
   return /\banuncio/.test(t) ? 'Anuncio' : 'Seo'
 }
 
+/**
+ * True si el PRIMER mensaje del cliente menciona TikTok (enlace de WhatsApp
+ * del perfil: "Vi sus videos en Tiktok…"). El PHP guarda el lead como
+ * TIK TOK / WHATSAPP, código "SIN COD". Un código de anuncio (Meta) o un
+ * origen Google tienen prioridad.
+ */
+export function origenTiktok(
+  primerMensaje: string | null | undefined,
+  codigoAnuncio: string | null | undefined = '',
+): boolean {
+  if ((codigoAnuncio ?? '').trim() || origenGoogle(primerMensaje)) return false
+  return /\btik[\s_-]*tok\b/i.test(primerMensaje ?? '')
+}
+
 /** True si el número no es peruano (ni 9 dígitos ni 51 + 9 dígitos). Solo contexto para la IA. */
 export function esNumeroExtranjero(phone: string | null | undefined): boolean {
   const digits = (phone ?? '').replace(/\D/g, '')
@@ -813,6 +827,8 @@ export interface PeticionPhp {
   alerta?: MotivoAlerta
   historico: boolean
   origen_google: '' | 'Seo' | 'Anuncio'
+  /** Solo WhatsApp que vino de TikTok: el PHP guarda el lead como TIK TOK / WHATSAPP, código "SIN COD". */
+  origen_tiktok?: true
   espera_desde: string
   /** Solo Facebook/Instagram: el PHP guarda el lead como FACEBOOK|INSTAGRAM / Directo, código "SIN COD". */
   canal_social?: CanalSocialPhp
@@ -1002,6 +1018,7 @@ export async function derivarAuto(
         ...(alerta ? { alerta } : {}),
         historico: conv.derivacion_historica === true,
         origen_google: origenGoogle(primerMensaje),
+        ...(origenTiktok(primerMensaje, codigoAnuncio) ? { origen_tiktok: true as const } : {}),
         // Turno compartido con las hojas de leads (derivar_auto.php): desde
         // cuándo espera este chat (su hora de entrada a la cola, o ahora).
         espera_desde: (opciones.desdeCola?.at ?? now).toISOString(),
@@ -2136,6 +2153,7 @@ export async function reclasificarAtcSiContenidoReal(
         alerta: 'reclasificado',
         historico: conv.derivacion_historica === true,
         origen_google: origenGoogle(primerMensaje),
+        ...(origenTiktok(primerMensaje, codigoAnuncio) ? { origen_tiktok: true as const } : {}),
         espera_desde: now.toISOString(),
       })
       body = res.body
