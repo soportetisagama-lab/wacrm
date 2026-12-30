@@ -11,6 +11,7 @@ import { ModeToggle } from "@/components/layout/mode-toggle";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { AssignedMessageNotifier } from "@/components/presence/assigned-message-notifier";
+import { NativePushTapHandler } from "@/components/presence/native-push-tap-handler";
 import { PendingRepliesReminder } from "@/components/presence/pending-replies-reminder";
 import { AvisosLlamadas } from "@/components/llamadas/avisos-llamadas";
 import { IncomingCallManager } from "@/components/calls/incoming-call-manager";
@@ -259,6 +260,7 @@ function EmbeddedShell({
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       <PresenceHeartbeat />
+      <NativePushTapHandler />
       {/* The logo/brand bar only belongs on the list screens — inside an
           open chat, MessageThread renders its own header (contact name,
           status, back arrow) and every pixel of height matters, same as

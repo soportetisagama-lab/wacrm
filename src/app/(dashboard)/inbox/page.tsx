@@ -80,6 +80,16 @@ function InboxPageInner() {
    * automatically instead of showing the empty center panel.
    */
   const deepLinkConvId = searchParams.get("c");
+  /** `?filtro=por-responder` (the pending-replies reminder): turns that
+   *  filter on in the list, then leaves the URL so it can be used again.
+   *  An open chat closes by itself, its `?c=` is gone (see below). */
+  const wantsPendingFilter = searchParams.get("filtro") === "por-responder";
+  const [pendingFilterToken, setPendingFilterToken] = useState(0);
+  useEffect(() => {
+    if (!wantsPendingFilter) return;
+    setPendingFilterToken((n) => n + 1);
+    setInboxUrl(null);
+  }, [wantsPendingFilter]);
   const { user, accountRole } = useAuth();
   const accountRoleRef = useRef<string | null>(accountRole);
   useEffect(() => {
@@ -888,6 +898,7 @@ function InboxPageInner() {
             resyncToken={resyncToken}
             fullReadToken={fullReadToken}
             initialUnassignedOpen={searchParams.get("asesor") === "sin-asignar"}
+            pendingFilterToken={pendingFilterToken}
           />
         </div>
 

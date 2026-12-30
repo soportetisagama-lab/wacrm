@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { isWithinBusinessHours } from "@/lib/flows/business-hours";
-import { countPendingReplies } from "@/lib/notifications/pending-replies";
+import { findPendingReplies } from "@/lib/notifications/pending-replies";
 
-// How many assigned chats the signed-in agent still has to answer —
-// polled by the web's PendingRepliesReminder. Always 0 outside
-// business hours, so the reminder stays quiet then.
+// The assigned chats the signed-in agent still has to answer. `ids` feeds
+// the inbox filter "Por responder"; `count` is for the web's
+// PendingRepliesReminder and is always 0 outside business hours, so the
+// reminder stays quiet then.
 export async function GET() {
   let ctx;
   try {
@@ -15,13 +16,12 @@ export async function GET() {
     return toErrorResponse(err);
   }
 
-  if (!isWithinBusinessHours()) return NextResponse.json({ count: 0 });
-
   try {
-    const counts = await countPendingReplies(supabaseAdmin(), { agentId: ctx.userId });
-    return NextResponse.json({ count: counts.get(ctx.userId) ?? 0 });
+    const pending = await findPendingReplies(supabaseAdmin(), { agentId: ctx.userId });
+    const ids = pending.get(ctx.userId) ?? [];
+    return NextResponse.json({ count: isWithinBusinessHours() ? ids.length : 0, ids });
   } catch (err) {
-    console.error("[reminders] pending-replies count failed:", err);
+    console.error("[reminders] pending-replies failed:", err);
     return NextResponse.json({ error: "count failed" }, { status: 500 });
   }
 }
