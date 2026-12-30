@@ -413,6 +413,18 @@ export async function replyToTikTokComment(args: {
   return d.comment_id || `tt_${crypto.randomUUID()}`
 }
 
+/**
+ * "LINEA INOX" in production. Every line shares one TikTok app and TikTok
+ * keeps a single webhook address per app: only this account subscribes,
+ * or connecting another line would take the deliveries away from it. The
+ * other lines find their comments with the sweep (every 10 minutes).
+ */
+const WEBHOOK_ACCOUNT_ID = '4beea043-4589-4017-b9bb-b22a5075bd2d'
+
+export function ownsTikTokWebhook(accountId: string): boolean {
+  return accountId === WEBHOOK_ACCOUNT_ID
+}
+
 /** Asks TikTok to deliver `comment.update` for every connected account. */
 export async function subscribeTikTokComments(args: { env: TikTokEnv; callbackUrl: string }): Promise<void> {
   await tiktokFetch(TIKTOK_PATHS.webhook, {
