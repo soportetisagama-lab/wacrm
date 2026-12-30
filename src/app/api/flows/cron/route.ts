@@ -154,8 +154,8 @@ async function runFlowsCron(): Promise<Response> {
   // Apagada sin REAPERTURA_PLANTILLA=1. Fire-and-forget; never throws.
   void runReaperturaSiToca(admin, now)
 
-  // Mensajes de Navidad, 24 al 28 de diciembre (lib/navidad/envio.ts).
-  // Se apagan con NAVIDAD_ENVIO=0. Fire-and-forget; never throws.
+  // Mensajes de Año Nuevo, 31 de diciembre al 4 de enero (lib/navidad/envio.ts).
+  // Se apagan con ANIO_NUEVO_ENVIO=0. Fire-and-forget; never throws.
   void runNavidadSiToca(admin, now)
 
   // Pull all currently-active runs along with their parent flow's
@@ -447,7 +447,7 @@ async function maybeSendInactivityNudge(
     .select('assigned_agent_id, channel')
     .eq('id', run.conversation_id)
     .maybeSingle()
-  // En Navidad los recordatorios de WhatsApp los envía lib/navidad.
+  // En Año Nuevo los recordatorios de WhatsApp los envía lib/navidad.
   if (navidadEnCurso(now) && (conv?.channel ?? 'whatsapp') === 'whatsapp') return false
   if (await asesorReal(admin, conv?.assigned_agent_id as string | null | undefined)) return false
 
