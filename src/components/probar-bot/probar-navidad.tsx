@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ImageIcon, Loader2, MessageCircleOff, Mic, Paperclip, RotateCcw, Send, Smile, Square, TreePine } from 'lucide-react';
+import { ImageIcon, Loader2, MessageCircleOff, Mic, Paperclip, RotateCcw, Send, Smile, Square, PartyPopper } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import {
   diaActual,
   historialChat,
   irAlDia,
-  MENSAJE_24,
+  MENSAJE_31,
   mensajePlantilla,
   minutoAIso,
   PASOS_NAVIDAD,
@@ -23,7 +23,7 @@ import {
 } from '@/lib/navidad/secuencia';
 import { Burbuja, type MensajePrueba } from './probar-bot-chat';
 
-// Prueba de los mensajes de Navidad: se avanza del 25 al 27 de diciembre
+// Prueba de los mensajes de Año Nuevo: se avanza del 1 al 3 de enero
 // respondiendo como cliente con botones, texto, imágenes, audios o
 // stickers. Nada sale por WhatsApp ni se guarda; los textos, imágenes y
 // audios pasan por la IA (/api/probar-bot/navidad) para responderlos.
@@ -41,10 +41,10 @@ function fechaHora(minuto: number): string {
 }
 
 const DIAS = [
-  { dia: 24, nombre: 'Jue 24' },
-  { dia: 25, nombre: 'Vie 25' },
-  { dia: 26, nombre: 'Sáb 26' },
-  { dia: 27, nombre: 'Dom 27' },
+  { dia: 31, nombre: 'Jue 31' },
+  { dia: 32, nombre: 'Vie 1' },
+  { dia: 33, nombre: 'Sáb 2' },
+  { dia: 34, nombre: 'Dom 3' },
 ];
 
 function aMinutos(hora: string): number {
@@ -83,13 +83,13 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
         media_url: PASOS_NAVIDAD[e.paso].imagen ?? null,
         interactive_payload: PASOS_NAVIDAD[e.paso].mensaje,
       };
-    case 'pregunta24':
+    case 'pregunta31':
       return {
         ...base,
         tipo: 'mensaje',
         sender_type: 'bot',
         content_type: 'interactive',
-        interactive_payload: { ...MENSAJE_24, body: e.texto },
+        interactive_payload: { ...MENSAJE_31, body: e.texto },
         ai_generated: e.ia,
       };
     case 'plantilla':
@@ -104,7 +104,7 @@ function aMensaje(e: EventoNavidad, id: string): MensajePrueba {
     case 'sinEnvio':
       return {
         ...base,
-        content_text: `[Prueba] ${fechaHora(e.minuto)} El chat está cerrado y hoy no se envía nada. La próxima plantilla sale el domingo 27.`,
+        content_text: `[Prueba] ${fechaHora(e.minuto)} El chat está cerrado y hoy no se envía nada. La próxima plantilla sale el domingo 3.`,
       };
     case 'recordatorio':
       return {
@@ -231,12 +231,12 @@ export function ProbarNavidad() {
   // Solo responden los botones del último mensaje.
   const tocar = (id: string) => {
     if (fase === 'pensando') return;
-    const { buttons } = paso === null ? MENSAJE_24 : PASOS_NAVIDAD[paso].mensaje;
+    const { buttons } = paso === null ? MENSAJE_31 : PASOS_NAVIDAD[paso].mensaje;
     if (buttons.some((b) => b.id === id)) agregar(id);
   };
 
   const aviso = {
-    inicio: 'Es 24 de diciembre. Escribe el primer mensaje como cliente y después cambia de día arriba.',
+    inicio: 'Es 31 de diciembre. Escribe el primer mensaje como cliente y después cambia de día arriba.',
     pensando: 'El bot está leyendo el mensaje…',
     esperando: 'Toca un botón o escribe lo que quieras: todo mantiene el chat abierto 24 horas más.',
     cerrado: 'El chat está cerrado porque el cliente no respondió. Escribe y se vuelve a abrir, o cambia de día arriba.',
@@ -252,16 +252,16 @@ export function ProbarNavidad() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <TreePine className="h-5 w-5" />
+            <PartyPopper className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">Mensajes del 24 al 27 de diciembre</p>
+            <p className="text-sm font-semibold text-foreground">Mensajes del 31 de diciembre al 3 de enero</p>
             <p className="text-xs text-muted-foreground">Modo prueba: nada sale por WhatsApp</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="navidad-hora" className="text-xs text-muted-foreground">
-            El cliente escribe el 24 a las
+            El cliente escribe el 31 a las
           </label>
           <Input
             id="navidad-hora"
@@ -298,8 +298,8 @@ export function ProbarNavidad() {
       <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto bg-muted/30 px-3 py-4 sm:px-6">
         {fase === 'inicio' && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
-            <TreePine className="h-8 w-8 text-primary" />
-            <p className="font-medium text-foreground">Jueves 24 de diciembre: chat abierto</p>
+            <PartyPopper className="h-8 w-8 text-primary" />
+            <p className="font-medium text-foreground">Jueves 31 de diciembre: chat abierto</p>
             <p>Escribe abajo como si fueras el cliente.</p>
           </div>
         )}

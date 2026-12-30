@@ -1973,7 +1973,7 @@ async function processMessage(
       })
     : false
   // Reclamo: disculpa y aviso a la ATC; nada más contesta ni deriva este
-  // mensaje (ni siquiera Navidad).
+  // mensaje (ni siquiera Año Nuevo).
   const reclamo =
     !welcomeStartedFromPhone &&
     !handoffDoneFromPhone &&
@@ -2003,8 +2003,8 @@ async function processMessage(
   const phoneMessageConsumed =
     welcomeStartedFromPhone || handoffDoneFromPhone || derivedFromPhone || reclamo
 
-  // Navidad (lib/navidad/envio.ts; se apaga con NAVIDAD_ENVIO=0): del 24 al
-  // 28 sus botones se contestan aquí y el resto lo contesta su IA, en lugar
+  // Año Nuevo (lib/navidad/envio.ts; se apaga con ANIO_NUEVO_ENVIO=0): del 31 al
+  // 4 sus botones se contestan aquí y el resto lo contesta su IA, en lugar
   // del menú, las despedidas y las automatizaciones.
   const navidadBoton =
     !phoneMessageConsumed &&

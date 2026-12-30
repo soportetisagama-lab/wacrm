@@ -13,7 +13,7 @@ import {
 } from './estado'
 import { dentroDeHorario } from '@/lib/derivacion-auto'
 
-import { MENSAJE_24, PASOS_NAVIDAD, REGRESO_ASESORES, TEXTO_RECORDATORIO, VENTANA_MIN } from './secuencia'
+import { MENSAJE_31, PASOS_NAVIDAD, REGRESO_ASESORES, TEXTO_RECORDATORIO, VENTANA_MIN } from './secuencia'
 import { detectarUbicacion } from './ubicacion'
 
 const DIA = 1440
@@ -58,13 +58,13 @@ function recorrer(inicio: number, responde: (n: number) => number | null) {
 
 describe('navidadEnCurso', () => {
   const env = {}
-  it('NAVIDAD_ENVIO=0 lo apaga', () =>
-    expect(navidadEnCurso(new Date('2026-12-25T15:00:00Z'), { NAVIDAD_ENVIO: '0' })).toBe(false))
+  it('ANIO_NUEVO_ENVIO=0 lo apaga', () =>
+    expect(navidadEnCurso(new Date('2027-01-01T15:00:00Z'), { ANIO_NUEVO_ENVIO: '0' })).toBe(false))
   it.each([
-    ['2026-12-24T04:59:00Z', false],
-    ['2026-12-24T05:00:00Z', true],
-    ['2026-12-28T12:59:00Z', true],
-    ['2026-12-28T13:00:00Z', false],
+    ['2026-12-31T04:59:00Z', false],
+    ['2026-12-31T05:00:00Z', true],
+    ['2027-01-04T12:59:00Z', true],
+    ['2027-01-04T13:00:00Z', false],
   ])('%s => %s', (f, v) => expect(navidadEnCurso(new Date(f), env)).toBe(v))
 })
 
@@ -104,14 +104,14 @@ describe('recorrido completo', () => {
     }
   })
 
-  it('quien no responde nunca recibe la plantilla del 27', () => {
+  it('quien no responde nunca recibe la plantilla del 3', () => {
     const { envios } = recorrer(15 * 60, () => null)
     expect(envios.at(-1)).toMatchObject({ tipo: 'plantilla', paso: 2 })
   })
 })
 
 describe('leerEstado', () => {
-  it('no envía nada si el cliente no escribió desde el 24', () => {
+  it('no envía nada si el cliente no escribió desde el 31', () => {
     const e = leerEstado([fila(-300)])
     expect(e.ultima).toBeNull()
     expect(decidirEnvio(e, 2000)).toBeNull()
@@ -121,24 +121,24 @@ describe('leerEstado', () => {
     expect(decidirEnvio(leerEstado([fila(DIA + 900)]), DIA + 911)).toEqual({ tipo: 'mensaje', paso: 0 })
   })
   it('sabe la ubicación por el botón, el texto o tras preguntar dos veces', () => {
-    const pregunta = (m: number) => fila(m, { sender_type: 'bot', content_type: 'interactive', content_text: MENSAJE_24.body })
+    const pregunta = (m: number) => fila(m, { sender_type: 'bot', content_type: 'interactive', content_text: MENSAJE_31.body })
     expect(leerEstado([fila(1), pregunta(2)]).ubicacion).toBe(false)
     expect(leerEstado([fila(1), pregunta(2), fila(3), pregunta(4)]).ubicacion).toBe(true)
-    expect(leerEstado([fila(1, { interactive_reply_id: 'nav24_lima' })]).ubicacion).toBe(true)
+    expect(leerEstado([fila(1, { interactive_reply_id: 'an31_lima' })]).ubicacion).toBe(true)
     expect(leerEstado([fila(1, { content_text: 'soy de Arequipa' })]).ubicacion).toBe(true)
   })
 })
 
 it('todos los botones tienen respuesta', () => {
-  for (const b of [MENSAJE_24, ...PASOS_NAVIDAD.map((p) => p.mensaje)].flatMap((m) => m.buttons)) {
+  for (const b of [MENSAJE_31, ...PASOS_NAVIDAD.map((p) => p.mensaje)].flatMap((m) => m.buttons)) {
     expect(respuestaBoton(b.id)?.texto, b.id).toBeTruthy()
   }
   expect(respuestaBoton('otro')).toBeNull()
 })
 
 it('reconoce los botones de las plantillas, solo en las suyas', () => {
-  expect(botonDePlantilla('navidad_2026_proyecto', 'En enero')).toBe('nav27_enero')
-  expect(botonDePlantilla('navidad_2026_saludo', 'Hablar con asesor')).toBe('nav25_asesor')
+  expect(botonDePlantilla('anio_nuevo_2027_proyecto', 'En enero')).toBe('an03_enero')
+  expect(botonDePlantilla('anio_nuevo_2027_saludo', 'Hablar con asesor')).toBe('an01_asesor')
   expect(botonDePlantilla('recontactar', 'En enero')).toBeNull()
   expect(botonDePlantilla(null, 'En enero')).toBeNull()
 })
@@ -162,9 +162,9 @@ it.each([
 ])('detectarUbicacion %s => %s', (t, v) => expect(detectarUbicacion(t)).toBe(v))
 
 it.each([
-  ['2026-12-23T16:00:00Z', true],
-  ['2026-12-24T16:00:00Z', false],
-  ['2026-12-26T16:00:00Z', false],
-  ['2026-12-28T12:59:00Z', false],
-  ['2026-12-28T13:00:00Z', true],
+  ['2026-12-30T16:00:00Z', true],
+  ['2026-12-31T16:00:00Z', false],
+  ['2027-01-02T16:00:00Z', false],
+  ['2027-01-04T12:59:00Z', false],
+  ['2027-01-04T13:00:00Z', true],
 ])('derivación en %s => %s', (f, v) => expect(dentroDeHorario(new Date(f))).toBe(v))
