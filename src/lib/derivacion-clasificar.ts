@@ -291,8 +291,14 @@ const SCHEMA_PERU = {
         '"peru" si el cliente confirmó que su pedido es para Perú; "fuera_de_peru" si dijo que no está en Perú o ' +
         'que su pedido es para otro país; "no_claro" en cualquier otro caso.',
     },
+    cita: {
+      type: 'string',
+      description:
+        'Copia exacta de las palabras del Cliente (nunca del Bot ni del Asesor) que lo demuestran. ' +
+        'Cadena vacía si es "no_claro".',
+    },
   },
-  required: ['resultado'],
+  required: ['resultado', 'cita'],
   additionalProperties: false,
 } as const
 
@@ -305,8 +311,11 @@ export function buildPeruPrompt(): string {
       '- "fuera_de_peru": el cliente respondió que NO está en Perú (por ejemplo "No", "no estoy en Perú", ' +
       '"estoy en Panamá", "es para Chile"), o que la entrega, la obra o el uso es en otro país.\n' +
       '- "no_claro": no responde a eso, pregunta otra cosa o es ambiguo.\n' +
+      'Solo cuenta lo que dijo el Cliente. La dirección, la ciudad o los envíos de la empresa que menciona el Bot o ' +
+      'el Asesor NO dicen dónde está el cliente. Pedir un asesor, una cotización o preguntar dónde está ubicada la ' +
+      'empresa es "no_claro".\n' +
       'Toma en cuenta la ÚLTIMA respuesta del cliente a la pregunta de si está en Perú. ' +
-      'Ante la duda, responde "no_claro". Responde siempre llamando a la tool con `resultado`.',
+      'Ante la duda, responde "no_claro". Responde siempre llamando a la tool con `resultado` y `cita`.',
     UNTRUSTED_CUSTOMER_CONTENT_GUARD,
   ].join('\n\n')
 }
@@ -317,13 +326,42 @@ export function parseResultadoPeru(raw: unknown): ResultadoPeru {
   return RESULTADOS_PERU.includes(r) ? r : 'error'
 }
 
+/**
+ * Líneas para verificar Perú: todo lo del cliente y, del bot o del asesor,
+ * solo los mensajes con una pregunta (hacen falta para entender un "Sí").
+ * Los informativos, como la dirección de la planta en Lima, se quitan: la
+ * IA los tomaba como si el cliente hubiera dicho que está en Perú.
+ */
+export function lineasParaVerificarPeru(lineas: readonly LineaConversacion[]): LineaConversacion[] {
+  return lineas.filter((l) => l.de === 'Cliente' || l.texto.replace(/https?:\/\/\S+/g, '').includes('?'))
+}
+
+const normalizarCita = (texto: string): string =>
+  texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+
+/** True si la cita de la IA está, palabra por palabra, en un mensaje del cliente. */
+export function citaEsDelCliente(raw: unknown, lineas: readonly LineaConversacion[]): boolean {
+  const valor = raw && typeof raw === 'object' ? (raw as { cita?: unknown }).cita : null
+  const cita = typeof valor === 'string' ? normalizarCita(valor) : ''
+  if (!cita) return false
+  return lineas.some(
+    (l) => l.de === 'Cliente' && ` ${normalizarCita(ocultarNumeros(l.texto))} `.includes(` ${cita} `),
+  )
+}
+
 /** Verificador real: OpenAI con la configuración de IA de la cuenta. Nunca lanza. */
 export function verificadorPeruOpenAi(db: SupabaseClient): VerificadorPeru {
   return async ({ accountId, conversationId }) => {
     try {
       const config = await loadAiConfig(db, accountId)
       if (!config || config.provider !== 'openai') return 'error'
-      const { lineas } = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
+      const cargadas = await cargarLineas(db, conversationId, CLASIFICAR_LINEAS)
+      const lineas = lineasParaVerificarPeru(cargadas.lineas)
       if (!lineas.some((l) => l.de === 'Cliente')) return 'no_claro'
       const result = await generateOpenAiStructured({
         apiKey: config.apiKey,
@@ -344,6 +382,11 @@ export function verificadorPeruOpenAi(db: SupabaseClient): VerificadorPeru {
         usage: result.usage,
       })
       const r = parseResultadoPeru(result.data)
+      // Sin palabras del propio cliente que lo respalden, no está confirmado.
+      if ((r === 'peru' || r === 'fuera_de_peru') && !citaEsDelCliente(result.data, lineas)) {
+        console.warn(LOG, `extranjero: "${r}" sin cita del cliente, queda no_claro`, { conversationId })
+        return 'no_claro'
+      }
       if (r === 'peru') console.log(LOG, 'extranjero: confirmó que es para Perú', { conversationId })
       if (r === 'fuera_de_peru') console.log(LOG, 'extranjero: dijo que no está en Perú', { conversationId })
       return r
