@@ -177,11 +177,6 @@ export function ConversationList({
   ], [t]);
 
   const [filter, setFilter] = useState<InboxFilter>("all");
-  const [appliedPendingToken, setAppliedPendingToken] = useState(0);
-  if (appliedPendingToken !== pendingFilterToken) {
-    setAppliedPendingToken(pendingFilterToken);
-    setFilter("pending");
-  }
   const pendingIds = usePendingReplyIds(conversations, user?.id, resyncToken);
   // Someone without assigned chats (a supervisor) has no use for it.
   const showPendingFilter = isAgent || filter === "pending" || !!pendingIds?.size;
@@ -461,6 +456,19 @@ export function ConversationList({
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(
     initialUnassignedOpen ? UNASSIGNED_OPEN_AGENT : null
   );
+
+  // The reminder was opened: show exactly the chats it counted, so whatever
+  // else was narrowing the list goes too.
+  const [appliedPendingToken, setAppliedPendingToken] = useState(0);
+  if (appliedPendingToken !== pendingFilterToken) {
+    setAppliedPendingToken(pendingFilterToken);
+    setFilter("pending");
+    setSearch("");
+    setChannelFilter("all");
+    setSelectedTagIds([]);
+    setSelectedCompany(null);
+    setSelectedAgentId(null);
+  }
   useEffect(() => {
     const supabase = createClient();
     let cancelled = false;
