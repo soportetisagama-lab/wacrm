@@ -9,6 +9,7 @@ import {
   TIKTOK_WEBHOOK_PATH,
   exchangeAuthCode,
   fetchBusinessProfile,
+  ownsTikTokWebhook,
   subscribeTikTokComments,
   tiktokEnv,
   tiktokRedirectUri,
@@ -97,7 +98,9 @@ export async function GET(request: NextRequest) {
     return back('save')
   }
   try {
-    await subscribeTikTokComments({ env, callbackUrl: `${base.replace(/\/+$/, '')}${TIKTOK_WEBHOOK_PATH}` })
+    if (ownsTikTokWebhook(ctx.accountId)) {
+      await subscribeTikTokComments({ env, callbackUrl: `${base.replace(/\/+$/, '')}${TIKTOK_WEBHOOK_PATH}` })
+    }
   } catch (err) {
     // The sweep (lib/tiktok/comments) still finds the comments, only later.
     console.error('[tiktok callback] comment webhook not subscribed:', err instanceof Error ? err.message : err)
